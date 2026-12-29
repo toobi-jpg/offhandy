@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Greenfield Market</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<style>
+  :root { --main: #2c7a3f; --tint: #e9f5ec; --ground: #f7f8f3; }
+  button.main:hover { background: #205c2f; }
+  .top { position: sticky; top: 0; z-index: 1; }
+  .top form { flex: 1; display: flex; gap: .5rem; max-width: 34rem; }
+  .top .button { margin-left: auto; }
+  main { max-width: 76rem; }
+  .shop { display: grid; grid-template-columns: 11rem 1fr; gap: 2rem; }
+  nav a { display: block; padding: .4rem .75rem; color: var(--ink); text-decoration: none; border-radius: .5rem; }
+  nav a:hover, nav a[aria-current] { background: var(--tint); }
+  nav a[aria-current] { font-weight: 600; }
+  #goods { display: grid; grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr)); gap: 1rem; }
+  #goods article { display: flex; flex-direction: column; margin: 0; padding: 1rem; }
+  #goods h3 { margin: .75rem 0 0; font-size: 1rem; }
+  #goods p { margin: 0 0 .5rem; }
+  #goods .row { margin-top: auto; justify-content: space-between; }
+  .pack { display: grid; place-items: center; height: 5.5rem; font-size: 2rem; font-weight: 700; color: #fff; border-radius: .5rem; }
+  .amount { display: flex; gap: .6rem; align-items: center; }
+  .amount button { width: 2.2rem; height: 2.2rem; padding: 0; justify-content: center; }
+  .amount b { min-width: 1.2rem; text-align: center; }
+  .days { display: grid; grid-template-columns: repeat(5, 1fr); gap: 1rem; }
+  .days h3 { margin: 0 0 .5rem; font-size: 1rem; }
+  .days .choice { display: flex; margin-right: 0; }
+  .choice:has(:disabled) { color: #8a93a3; text-decoration: line-through; cursor: default; }
+  td:nth-child(n+3) { text-align: right; }
+</style>
+<header class="top">
+  <b><a href="#/">Greenfield Market</a></b>
+  <form role="search"><input id="search" type="search" aria-label="Search the shop" placeholder="Search the shop"><button class="main">Search</button></form>
+  <a class="button" href="#/basket" id="basket"></a>
+</header>
+<main></main>
+<script type="module">
+import { api, make } from '/site.js';
+const main = document.querySelector('main'), search = document.getElementById('search');
+const [goods, slots, [basket], orders] = await Promise.all(['goods', 'slots', 'basket', 'orders'].map(name => api(name)));
+const GROUPS = ['Drinks', 'Fridge', 'Pantry', 'Bakery', 'Household'], COLORS = ['#b8662f', '#4d86b8', '#a8893a', '#99603f', '#6b7f9c'];
+const euro = cents => (cents / 100).toFixed(2) + ' €', find = id => goods.find(one => one.id === id), amount = id => basket.items.find(item => item.goods === id)?.amount ?? 0;
+const total = () => basket.items.reduce((sum, item) => sum + item.amount * find(item.goods).price, 0);
+let slot = 0, saving = Promise.resolve();
+
+// One call after the other, or an older basket could arrive last.
+function put(id, number) {
+  const item = basket.items.find(item => item.goods === id);
+  if (!number) basket.items = basket.items.filter(other => other !== item);
+  else if (item) item.amount = number;
+  else basket.items.push({ goods: id, amount: number });
+  const items = structuredClone(basket.items);
+  saving = saving.catch(() => {}).then(() => api('basket/1', 'PATCH', { items }));
+  count();
+}
+const count = () => document.getElementById('basket').textContent = `Basket: ${basket.items.reduce((sum, item) => sum + item.amount, 0)} items, ${euro(total())}`;
+
+const label = one => `${one.name}, ${one.size}`;
+const stepper = (one, change) => make('div', { className: 'amount' }, make('button', { ariaLabel: `One less: ${label(one)}`, onclick: () => change(amount(one.id) - 1) }, '−'), make('b', {}, amount(one.id)),
+  make('button', { ariaLabel: `One more: ${label(one)}`, onclick: () => change(amount(one.id) + 1) }, '+'));
+
+function card(one) {
+  const pack = make('div', { className: 'pack', ariaHidden: 'true' }, one.name[0]);
+  pack.style.background = COLORS[GROUPS.indexOf(one.group)];
+  const box = make('article', { className: 'card' }), change = number => { put(one.id, number); draw(); };
+  const draw = () => box.replaceChildren(pack, make('h3', {}, one.name), make('p', { className: 'soft' }, one.size),
+    make('div', { className: 'row' }, make('b', {}, euro(one.price)), amount(one.id) ? stepper(one, change) : make('button', { ariaLabel: `Add ${label(one)}`, onclick: () => change(1) }, 'Add')));
+  draw();
+  return box;
+}
+
+function shop(kind, text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = goods.filter(one => kind === 'group' ? one.group === text : words.every(word => label(one).toLowerCase().includes(word)));
+  const link = (name, href, here) => { const a = make('a', { href }, name); if (here) a.ariaCurrent = 'page'; return a; };
+  main.replaceChildren(make('div', { className: 'shop' },
+    make('nav', { ariaLabel: 'Departments' }, link('Everything', '#/', !text), ...GROUPS.map(name => link(name, '#/group/' + name, kind === 'group' && name === text))),
+    make('section', {}, make('h1', {}, kind === 'search' ? `Results for "${text}"` : text || 'Everything'), make('p', { className: 'soft' }, `${found.length} ${found.length === 1 ? "article" : "articles"}`), make('div', { id: 'goods' }, ...found.map(card)))));
+}
+
+function checkout() {
+  const lines = basket.items.map(({ goods: id }) => {
+    const one = find(id), change = number => { put(id, number); checkout(); };
+    return make('tr', {}, make('td', {}, make('b', {}, one.name), make('div', { className: 'soft' }, one.size)), make('td', {}, stepper(one, change)), make('td', {}, euro(one.price * amount(id))),
+      make('td', {}, make('button', { ariaLabel: `Remove ${label(one)}`, onclick: () => change(0) }, 'Remove')));
+  });
+  const times = [...new Set(slots.map(one => one.day))].map(day => make('div', {}, make('h3', {}, day), ...slots.map((one, n) => one.day === day && make('label', { className: 'choice' },
+    make('input', { type: 'radio', name: 'slot', disabled: !one.free, checked: slot === n + 1, ariaLabel: `${day}, ${one.time}`, onchange: () => { slot = n + 1; fault.textContent = ''; } }), make('i'), one.time)).filter(Boolean)));
+  const fault = make('span', { className: 'error', role: 'alert' });
+  const button = make('button', { className: 'main', disabled: !lines.length, onclick: async () => {
+    if (!slot) return fault.textContent = 'Please choose a time for the delivery.';
+    button.disabled = true;
+    try {
+      await saving;
+      const { day, time } = slots[slot - 1], order = await api('orders', 'POST', { items: basket.items, day, time });
+      basket.items = [];
+      await api('basket/1', 'PATCH', { items: [] });
+      slot = 0;
+      count();
+      main.replaceChildren(make('section', { className: 'card', role: 'status' }, make('h1', {}, 'Thank you for your order'), make('p', {}, 'Your order number is ', make('b', {}, `GM-${40210 + order.id}`), '.'),
+        make('p', {}, `We deliver on ${day}, ${time}. You pay the driver.`), make('a', { href: '#/' }, 'Back to the shop')));
+    } catch (error) { fault.textContent = error.message; button.disabled = false; }
+  } }, 'Place the order');
+  main.replaceChildren(make('h1', {}, 'Your basket'), make('section', { className: 'card' }, lines.length ? make('table', {}, make('tbody', {}, ...lines)) : make('p', {}, 'Your basket is empty.')),
+    make('section', { className: 'card' }, make('h2', {}, 'Delivery'), make('div', { className: 'days' }, ...times)),
+    make('section', { className: 'card' }, make('div', { className: 'row end' }, make('span', {}, 'Total ', make('b', {}, euro(total()))), button), fault));
+}
+
+function show() {
+  const [, kind = '', text = ''] = location.hash.split('/').map(decodeURIComponent);
+  search.value = kind === 'search' ? text : '';
+  if (kind === 'basket') checkout(); else shop(kind, text);
+  scrollTo(0, 0);
+}
+document.querySelector('form').addEventListener('submit', event => { event.preventDefault(); location.hash = '#/search/' + encodeURIComponent(search.value.trim()); });
+addEventListener('hashchange', show);
+count();
+show();
+</script>
+</html>

@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a repair</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<style>
+  .combo { position: relative; max-width: 26rem; }
+  .combo ul { position: absolute; z-index: 1; inset: calc(100% + .25rem) 0 auto; max-height: 16rem; margin: 0; padding: .25rem; overflow: auto; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; box-shadow: 0 .5rem 1.5rem #0003; }
+  .combo li { padding: .4rem .6rem; border-radius: .35rem; cursor: pointer; }
+  .combo li:hover, .combo li[aria-selected=true] { background: var(--tint); }
+  iframe { display: block; width: 100%; height: 15rem; border: 0; }
+</style>
+<header class="top"><b>Bicycle repair</b></header>
+<main>
+  <h1>Book a repair</h1>
+  <div id="form">
+    <section class="card">
+      <h2>1. Where?</h2>
+      <label for="shop">Shop</label>
+      <div class="combo">
+        <input id="shop" role="combobox" aria-expanded="false" aria-controls="shops" aria-autocomplete="list" autocomplete="off" placeholder="Search by city or street">
+        <ul id="shops" role="listbox" aria-label="Shops" hidden></ul>
+      </div>
+    </section>
+    <section class="card"><h2>2. When?</h2><time-picker></time-picker></section>
+    <section class="card"><h2>3. Who?</h2><iframe title="Contact details"></iframe></section>
+    <button class="main" id="book" disabled>Book the repair</button>
+  </div>
+  <section id="done" class="card" hidden><h2>Your repair is booked</h2><p id="text"></p></section>
+</main>
+<script type="module">
+import { api, make } from '/site.js';
+import '/booking/time-picker.js';
+const $ = id => document.getElementById(id), booking = {}, input = $('shop'), list = $('shops');
+const shops = await api('shops'), ready = () => $('book').disabled = !(booking.shop && booking.time && booking.contact);
+let timer, marked = -1;
+
+// The list box with search. It is not a native one, because those cannot search.
+function open() {
+  const words = input.value.toLowerCase().split(/[\s,]+/), found = shops.filter(shop => words.every(word => shop.name.toLowerCase().includes(word)));
+  marked = -1;
+  list.replaceChildren(...found.map(shop => make('li', { role: 'option', id: `shop-${shop.id}`, onclick: () => choose(shop) }, shop.name)));
+  if (!found.length) list.append(make('li', { ariaDisabled: 'true' }, 'No shop found'));
+  list.hidden = false;
+  input.ariaExpanded = 'true';
+}
+function close() {
+  clearTimeout(timer);  // or the list opens again after a quick choice
+  list.hidden = true;
+  input.ariaExpanded = 'false';
+  input.removeAttribute('aria-activedescendant');
+  input.value = booking.shop ?? '';
+}
+function choose(shop) {
+  booking.shop = shop.name;
+  close();
+  ready();
+}
+function mark(step) {
+  const options = [...list.querySelectorAll('[role=option]')];
+  if (!options.length) return;
+  options[marked]?.removeAttribute('aria-selected');
+  marked = (marked + step + options.length) % options.length;
+  options[marked].ariaSelected = 'true';
+  options[marked].scrollIntoView({ block: 'nearest' });
+  input.setAttribute('aria-activedescendant', options[marked].id);
+}
+input.addEventListener('focus', () => { input.select(); if (!booking.shop) open(); });
+input.addEventListener('click', () => { if (list.hidden) open(); });
+input.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(open, 200); });
+input.addEventListener('keydown', event => {
+  if (event.key === 'Escape') close();
+  if (event.key === 'ArrowDown') { event.preventDefault(); list.hidden ? open() : mark(1); }
+  if (event.key === 'ArrowUp') { event.preventDefault(); mark(marked < 0 ? 0 : -1); }
+  if (event.key === 'Enter' && !list.hidden && marked >= 0) { event.preventDefault(); list.querySelectorAll('[role=option]')[marked].click(); }
+});
+list.addEventListener('mousedown', event => event.preventDefault());  // the field keeps the focus
+input.addEventListener('blur', close);
+
+document.querySelector('time-picker').addEventListener('change', event => { Object.assign(booking, event.detail); ready(); });
+
+// The contact details belong to another service, so their frame has another address, as with most payment and booking services.
+const other = `http://localhost:${location.port}`;
+document.querySelector('iframe').src = `${other}/booking/contact.html`;
+addEventListener('message', event => { if (event.origin === other) { booking.contact = event.data.contact; ready(); } });
+
+$('book').addEventListener('click', async () => {
+  $('book').disabled = true;
+  await api('bookings', 'POST', booking);
+  $('text').textContent = `${booking.shop}, ${booking.day} at ${booking.time}.`;
+  $('form').hidden = true;
+  $('done').hidden = false;
+});
+</script>
+</html>

@@ -1,0 +1,16 @@
+{"tool": "builtin-browser", "task": "web-board", "done": true, "why": "all as asked", "seconds": 35.0, "turns": 7, "calls": 10, "model": "claude-sonnet-5-6", "tokens": 475543, "tokens_out": 1321}
+{"tool": "offhandy", "task": "web-board", "done": true, "why": "all as asked", "seconds": 27.8, "turns": 6, "calls": 6, "model": "claude-sonnet-5-6", "tokens": 430863, "tokens_out": 989}
+{"tool": "builtin-browser", "task": "web-facts", "done": true, "why": "all as asked", "seconds": 41.9, "turns": 7, "calls": 8, "model": "claude-sonnet-5-6", "tokens": 496886, "tokens_out": 2207}
+{"tool": "offhandy", "task": "web-facts", "done": true, "why": "all as asked", "seconds": 39.5, "turns": 8, "calls": 8, "model": "claude-sonnet-5-6", "tokens": 578418, "tokens_out": 2093}
+{"tool": "builtin-browser", "task": "web-files", "done": false, "why": "the claim was handed in, but the receipt was not saved: that needs the user, who closed the window for it. The upload took 240 s of the time", "seconds": 301.5, "turns": 10, "calls": 11, "model": "claude-sonnet-5-6", "tokens": 668051, "tokens_out": 2239}
+{"tool": "offhandy", "task": "web-files", "done": true, "why": "all as asked", "seconds": 25.6, "turns": 5, "calls": 5, "model": "claude-sonnet-5-6", "tokens": 365831, "tokens_out": 1205}
+{"tool": "builtin-browser", "task": "web-form", "done": true, "why": "all as asked", "seconds": 28.4, "turns": 5, "calls": 5, "model": "claude-sonnet-5-6", "tokens": 356871, "tokens_out": 1510}
+{"tool": "offhandy", "task": "web-form", "done": true, "why": "all as asked", "seconds": 19.0, "turns": 4, "calls": 4, "model": "claude-sonnet-5-6", "tokens": 302577, "tokens_out": 1031}
+{"tool": "builtin-browser", "task": "web-frames", "done": true, "why": "all as asked", "seconds": 59.6, "turns": 8, "calls": 8, "model": "claude-sonnet-5-6", "tokens": 553865, "tokens_out": 2047}
+{"tool": "offhandy", "task": "web-frames", "done": true, "why": "all as asked", "seconds": 26.2, "turns": 6, "calls": 6, "model": "claude-sonnet-5-6", "tokens": 434013, "tokens_out": 1030}
+{"tool": "builtin-browser", "task": "web-late", "done": true, "why": "all as asked", "seconds": 65.2, "turns": 7, "calls": 7, "model": "claude-sonnet-5-6", "tokens": 484839, "tokens_out": 1547}
+{"tool": "offhandy", "task": "web-late", "done": true, "why": "all as asked", "seconds": 52.0, "turns": 9, "calls": 9, "model": "claude-sonnet-5-6", "tokens": 624204, "tokens_out": 1421}
+{"tool": "builtin-browser", "task": "web-message", "done": true, "why": "all as asked", "seconds": 42.8, "turns": 7, "calls": 7, "model": "claude-sonnet-5-6", "tokens": 486285, "tokens_out": 1770}
+{"tool": "offhandy", "task": "web-message", "done": true, "why": "all as asked", "seconds": 32.6, "turns": 5, "calls": 5, "model": "claude-sonnet-5-6", "tokens": 366791, "tokens_out": 1341}
+{"tool": "builtin-browser", "task": "web-table", "done": true, "why": "all as asked", "seconds": 107.0, "turns": 15, "calls": 21, "model": "claude-sonnet-5-6", "tokens": 1162100, "tokens_out": 4120}
+{"tool": "offhandy", "task": "web-table", "done": true, "why": "all as asked", "seconds": 29.5, "turns": 7, "calls": 7, "model": "claude-sonnet-5-6", "tokens": 507939, "tokens_out": 1316}

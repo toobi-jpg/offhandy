@@ -1,0 +1,21 @@
+name: An idea
+description: Something that Offhandy should do, or do in another way.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: job
+    attributes:
+      label: What did you want to get done?
+      description: Describe the job, not the feature.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: What happens today?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: What would help?

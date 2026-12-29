@@ -1,0 +1,217 @@
+Uses websites and Windows apps BY CONTROL NAME, in the background: the user keeps mouse, keyboard and front window, and can type
+in any window at the same time.
+  offhandy [WINDOW] [STEPS]
+
+  (nothing)                              list the open windows. WINDOW is a part of the title, or the program, in English too,
+                                         or the name that its file has: 7-Zip for 7zFM
+  Calculator                             list the controls of that window with their values
+  --start Calculator --list              the same, and starts the app behind the windows of the user when it is not open. The name is
+                                         the one in the Start menu, in the language of this Windows or in English, or a page of the
+                                         Windows settings: ms-settings:display. When several apps fit, the output names them and none
+                                         starts. One whose file or link says that it needs more rights does not start either.
+                                         The output says which WINDOW it is for later runs.
+  --start "C:\files\one.odt" --list      the same for a whole path: a program, a document, a folder or a link to one. A document opens in
+                                         the program that Windows has for it. When its window is open already, nothing opens twice. A
+                                         path gives a program no arguments. Not for scripts and what else runs commands, for files on
+                                         a server (\\...), for programs from the internet, or for what opens in a browser. It
+                                         waits up to 60 s for the window.
+  ShellExperienceHost --list             the notification that is on the screen now: its text and its buttons, which only the user may press.
+                                         Not those that lie in the notification center already.
+  Settings --click Display --set "Night light" on --list night
+                                         steps run in order; each waits up to 5 s for its control
+  --open https://example.com/search --enter "Search" "blue shoes" --wait "results|!No match" --list
+                                         a page in Offhandy's own Chrome. The session keeps ONE window: the next --open goes on
+                                         in it (--new URL opens one more).
+  page --click "Next" --list             WINDOW "page" is that window, whatever its title is now. When it has closed and another one of the session
+                                         is "page" now, the next run says so, and only a run that just looks works in it.
+  edge --open https://example.com --list the same in a new window of the USER'S own Edge, for a site that needs their sign-ins or
+                                         refuses Offhandy's Chrome. "edge" is that window from then on, and the next edge --open
+                                         goes on in it. Not while they work in Edge or on the empty desktop: then it fails, and
+                                         --open without edge or a later try is the way.
+  chrome --open https://example.com --list
+                                         the same in the user's own Chrome, when they have no sign-in for the site in Edge. Not
+                                         while they work in Chrome. A browser that does not run is started behind their windows.
+  brave --open https://example.com       the same in the user's own Brave. It has to be open already, unless they have changed what
+                                         it opens at its start.
+  --done                                 the whole job is finished: the page closes 45 s later, unless another run goes on in it.
+                                         App windows go back to their places. Without --done a page closes 10 minutes after the last run,
+                                         or after an hour when steps have clicked or typed there. When the user goes into a page of
+                                         Offhandy's Chrome after the last run, it stays while they have it in front, and for an hour after
+                                         they have left it, also after --done. But the next --open loads over it: when the user may have
+                                         typed there, take --new URL. --close closes it at once, and so does a new version of Offhandy,
+                                         with what was typed there. A window of edge or chrome that the user has moved, has given a tab,
+                                         or goes into after the last run stays open. With --close the output says so.
+                                         Put it at the end of the last run: after a step that failed it does not count.
+  Calculator --close                     closes the window of an app, as a click on its X does, after the other steps of the run. When the
+                                         app asks something ("Save changes?"), the step fails, and the output has the question and its
+                                         buttons for the next run. It never answers, and never ends the program. When several windows fit,
+                                         none closes. WINDOW is the program or the whole title here ("Notes" is enough for "Notes - Word").
+                                         An app that was open before --start stays open in that run. The page of the session stays too.
+                                         Without --close an app stays open, also after --done.
+  --as NAME page --list                  for agents that work at the same time: each one begins all its lines with a name of its own,
+                                         and has its own page, edge, chrome and numbers.
+  --sign-in https://example.com          Offhandy's Chrome has sign-ins of its own. When a page wants one, this opens a normal
+                                         window there: the user signs in and closes it. Until then --open does not work. The
+                                         open page of this session closes first, with all that was typed there. When another session
+                                         still has a page in use, or the user has gone into one of its pages, the step fails.
+
+STEPS, one run for a whole form or page. Never one run per step, and no sleep between runs: every step waits by itself.
+  --click NAME       presses it. As the last step of a run, the output also names what is new on the page, so a --list after it is
+                     rarely needed. Not in a run that begins with --open, --new or --start: end that one with --list. When no control
+                     has the name, it clicks a text or an image: one that the page marks as clickable, or one that has exactly this
+                     name. In an app also a text that only the picture of the window has; the output says so then.
+  --click "File > Save"
+                     an entry of a menu in an app, by its path or by its name alone. --click File only tells what is in the menu.
+  --click "640,200"  a click at a place in the picture of the last --look. When the page has scrolled since then, --look again.
+                     When an app ignores such a click, the step says that nothing has changed.
+  --click "Layers=640,200"
+                     the same in an app, and the place gets this name: --click Layers goes there from now on, also in later sessions, while the
+                     window looks the same at that place. When no control and no text in an app has the name of a --click, --double or
+                     --right, the output has the picture at once. Name only what always stands there, such as a sign in a toolbar, and
+                     never a row. A new place with the same name replaces the old one, and --note "Layers:" deletes it.
+  --right NAME       a right click, for the menu of a control. The output names its entries. --click ENTRY takes one, in the same run or as
+                     the next step of a later one. In the same run a --click with a name takes only an entry of the menu, and no button of
+                     the window. The menu closes at the end of the run and opens again for that step. In a page only a menu of the
+                     page itself opens. NAME can be a place in a picture too, but not in a WPF app, and then --click ENTRY needs the
+                     same run.
+  --double NAME      a double click, also at a place in a picture. An app made with WPF takes it only from the real mouse. When nothing in
+                     the window of an app changes, the step says so.
+  --hover NAME       rests the mouse on it, for a menu that opens only then. The user's cursor does not move.
+  --drag FROM TO     drags one thing to another. Both can also be a place such as "640,200". In an app it moves what the window draws itself,
+                     such as a drawing, a slider or the border of a column. It refuses rows, files, texts and buttons, and what is made with
+                     WPF or Chromium. When nothing changes at the end of the way, the step fails and says what it saw.
+  --scroll [NAME] down
+                     also up, top or bottom: the page, or the list or panel that is called NAME or has NAME in it. The output says when the
+                     end is reached, and when it has become longer then. --list and --read need no scrolling for what the page has loaded already.
+  --set NAME VALUE   on/off, a number, a text or an entry of a list. It types into fields of a page as a person does, takes
+                     the entry from a list that opens, and checks what the field shows then. When a list has no such entry,
+                     the output names the entries. A number may stand there in groups, as "20 255 50 14".
+                     In an app also for rows: on/off adds one to the chosen rows or takes it out, open/closed is for a branch of
+                     a tree, and the NAME "ROW > COLUMN" is a cell. --set "old.pdf" "new.pdf" gives a file its new name.
+                     When File Explorer shows names without their endings, leave the ending out of both: --set "old" "new".
+                     When File Explorer asks something about that name, the output has the question: answer it first.
+  --type NAME TEXT   the same without the check for a list; line breaks are kept (for an editor). A line break never presses Enter:
+                     where it could only be that key, as in a chat in edge, nothing is typed, and the output says how to go on.
+                     For a table that does not name its cells, as in LibreOffice: --click the first cell in a --look, then
+                     --type page TEXT --key page tab, and so on, all in one run.
+  --enter NAME TEXT  --set and then the Enter key. In an app not for a checkbox or a switch, because Enter can turn it back: use --set.
+  --key NAME "down down enter"
+                     presses keys in a control
+                     The NAME "page" in --type and --key is whatever has the focus now, for example after a click in a drawing.
+                     --type page writes at the text cursor and does not clear the old text first.
+                     In an app "enter" opens an entry of a list, "pagedown", "pageup", "home" and "end" scroll a list, and
+                     "ctrl+s" or "f5" does the menu entry that has these keys. "f1" to "f12" with the NAME "page" go to the window itself when no
+                     menu has them. "alt+f4" is the same as --close.
+  --size WHAT        changes the window: maximize, minimize, restore, a size "1200x800", a place "at 40,20", or "1200x800 at 40,20", in
+                     pixels of the screen, with the frame. The output says what the window is then. It goes behind the user's windows and not to
+                     the side screen, and it stays so after --done. Browsers and apps from the Store are not minimized: they would
+                     come up in front.
+  --front            brings the window of this run in front of the user, also from minimized. Only when they want to see it ("open ...",
+                     "show me ..."), and as the last step: the window is theirs then, and no other step ever comes to the front. It waits up to
+                     10 s until they have not touched the keyboard or the mouse for 1 s, and fails when they do not stop or when a game or
+                     a film fills their screen. Leave out --done then: the job is not over. A page in Offhandy's Chrome stays while
+                     they have it in front, and for an hour after they have left it.
+  --wait "A|B|!C" 90 until the page shows one of the texts, at most 90 s (default 60, never more than 120); a text after !
+                     stops the run. Name every outcome, also the errors. A text here and the NAME of a step count from the start of
+                     a word, in any case. Only here a text of 5 letters or more that begins with a small letter may lack its
+                     first letter: "ancelled" finds "Cancelled", but "locked" also finds "Blocked". So write a whole word with its
+                     capital: "Locked" does not find it. --list and --read also find a text inside a word.
+                     A wait of up to 60 s ends early when the page has not changed for 12 s
+                     and does not wait for its server either.
+                     After a click or another action in the same run, a text after ! counts only when it is new since then.
+  --gone "A|B|!C" 90 waits until the page shows none of these texts any more, for example "Saving". The rules are those of --wait. When
+                     the step has not seen the text at all, the output says so.
+  --back, --forward, --reload
+                     goes to the page before or after this one in the tab, or loads it again. The answer to a form that was sent is not
+                     loaded again, because that sends the form twice.
+  --tab NAME         goes to another tab of this job, by its title or its address. The output names the others. The window goes on showing the
+                     tab that it shows.
+  --list [TEXT]      the controls of the page that contain the text, with their values (in full when at most 6 match). A row of
+                     a table is one line with its cells: DataItem "Name" | cell | cell. In an app a TEXT also finds the rows of a
+                     long list that are not on the screen, and so do --click and --set. When TEXT is only the name of a list, a
+                     table, a tree or a group, what is in it comes too. A TEXT that no name has can be a kind: --list Edit lists
+                     the fields.
+  --read [TEXT]      the text of the page in reading order, from that text on. In an app that draws its texts itself, --read, --list, --wait
+                     and --gone read them from the picture of the window, and that can hold mistakes.
+  --look             a picture of the page, for what no list shows: a drawing, a map, a chart, an image. Open the file to see it.
+                     A dialog that an app opens slowly can be missing in it: --look once more.
+  --save FILE        the whole page as a file, also what is outside of the window: a whole path with .pdf or .png at its end. Never over a file
+                     that is there. Of a part that scrolls by itself it has only what the window shows, and the output says so.
+  --clipboard [TEXT] what the user has copied: its text, the names of its files, or the size of a picture. With a TEXT it puts that there, and
+                     what they had copied is gone. Only when the user asks for it. It needs no WINDOW, and after a --click on a Copy
+                     button in the same run it shows what that has copied. What a password manager has
+                     marked as secret is refused. A TEXT that begins with - goes behind =, as in --clipboard=--done
+  --every 120 40     for an answer that takes minutes (a review, a check, a long upload): looks again every 120 s until its
+                     --wait sees a text, for at most 40 min. Each look opens the address again, so give the one of the page with the
+                     answer: page --open URL --wait "Completed|!failed" 10 --every 120 40
+                     When this session has clicked or typed in its page, the looks get a window of their own, and "page" stays the first.
+                     Not in edge and chrome: there --open loads over what was typed, so begin that run with --as and a new name.
+                     A click or a text happens only once: from then on it only waits on the page as it is then. A step that sends,
+                     saves or buys still goes into a run before it.
+                     An upload runs in the page itself, and --open would load the page again and break it off. So leave --open out there:
+                     page --wait "Uploaded|!failed" 10 --every 30 60
+                     When a step fails after a click or a text, it ends at once, and so it does when the page asks something.
+                     Run it alone and in the background, and go on with other work. Take the minutes from the site's own
+                     estimate. Between two looks the window stays where it is, without frame and card.
+  "@12" is a control by its number. The list gives a number to controls that share a name or have none, and says what stands
+  before each one. A number that is no longer right is refused. "Delete#2" is the second control with the name "Delete".
+  A name can be copied as the list prints it, with its kind: 'Edit "Due date"'. Then only a control of that kind counts.
+  A table row is one line: DataItem "A-12" | "Paid" | @7 Button "Edit".
+  On a page that you do not know: --open URL --list, then the steps in one run. A file goes in with --set FIELD PATH, several
+  with one path on each line. When the page has only an upload button and no field: --click on it, --set "File name:" PATH --click Open.
+  --set NAME PATH also drops the file on a part of the page that takes dropped files.
+  A question of the page (alert, confirm) comes in the output: --click OK or --click Cancel.
+  A file that the page downloads goes to the user's Downloads folder, and the output names it. So does one whose address --open gets: put no step
+  after it, because the window goes on showing the page from before. When --done or --close comes before
+  it is complete, the page stays open for it, 10 minutes at most, and the next run says what became of it.
+
+A failed step stops the run, and the output says why. Look at the page before you repeat a step. When no control has the name, the
+output names the ones that come close.
+Not possible: passwords (the user signs in with --sign-in) and links to other programs (mailto:, tel:). --hover, --back, --forward, --reload, --tab, --save and questions
+of a page work only in Offhandy's own Chrome, not in apps, edge and chrome. --right and --drag do not work in edge and chrome. In edge and chrome --key takes no function keys and nothing
+with ctrl, shift or alt. Nothing types on a sign-in page there: ask the user to sign in in that window. It stands on the leftmost side
+screen, or behind their windows when there is one screen. Run --done only after they have signed in. An upload there opens the file
+dialog of Windows on the user's screen: use --open without them where the site allows it. A download there is not named, and the
+window does not wait for it: say --done only when it is complete.
+For the user only: terminals and editors with one, programs for a console such as Python, password managers, the Start menu, the windows
+of Windows for passwords and permissions, Claude's own windows, and those of other AI agents such as Codex, Antigravity and Cursor. Only the titles of their windows show. No step reads them or works in them, as far as Offhandy knows the program (it does not know a password manager in a browser), and only a picture of hands can show them, except a password manager that it knows. --start does not open them, by name or by path, and no step takes
+an entry of a menu that opens one, such as "Open in Terminal" in File Explorer.
+The output says REFUSED and what to do instead.
+
+The user can watch: the page stands on the leftmost side screen, in a thin frame that lights up with every step. A card in its
+title bar names the step, and a second cursor and a box show the control in use. All of it lies under the user's own windows,
+and the page works there too, also covered. Only the card can lie above them: when they cover the title bar, it stands in the lower
+right corner of that screen while a step works, and clicks go through it. The user can move, cover or minimize the window; it is never
+raised again. A desktop app that they cover stays covered until the next run with a step, and as long as they work in the window over it.
+After 5 s of waiting only the card or nothing is left. With one screen, or while an app fills a whole screen as a game does,
+the work stays behind the other windows. Over such an app there is no card.
+
+It learns: a run that only looks, opens a page or fails also shows what earlier sessions noted about this app or site.
+In an app Offhandy itself keeps the steps that worked, when the job is over and the last run that did something went well. A row is only <ListItem>
+there, and a value only VALUE: put in those of your job and send the steps in one call. No --wait is in them, and nothing of a job with --every.
+--note "worked:" deletes these lines of an app. Of a website it keeps nothing by itself.
+--note "JOB: STEPS" saves what these steps cannot show, such as a trap, and the shortest steps on a website. The same JOB replaces its old line,
+and a JOB without steps deletes it. Only steps and control names, at most 600 letters: nothing private, no address, no text of a page.
+Faults of Offhandy itself stand in one list. A step that fails goes there by itself, without texts and values, and so does one that takes
+more than 3 s after it found its control. The last line of the output says so. Not there: a refusal, a mistake in the
+command, a name that several controls have, a wait without its text, and a slow --wait or --open. The list is the file faults.md in the folder .offhandy on
+this PC. A file faults.path there can hold the full path of another file, for example \\pc\share\faults.md: then the list is that file.
+Add what Offhandy cannot see with --fault:
+  page --fault "WHAT HAPPENED"   or without a window   --fault "APP OR SITE: WHAT HAPPENED"   (nothing private, as in a note)
+--faults prints the open ones. When one is repaired: --fixed 12 "COMMIT: WHAT CHANGED". If the list cannot be reached, a new
+entry waits here and goes over later. A damaged list or file of notes goes on with what can be read, and the old one lies beside it.
+The app that the user has in front works too. While they type or click in it, a step waits up to 10 s until they pause, and then fails and
+says so: try again a little later. Checkboxes, radio buttons, list entries, tabs, values and reading do not wait. When another window of
+the same app is in front, only these work, until the user has left it or has not touched the PC for 2 minutes (200 s in edge and chrome).
+
+How it works: the first run starts an engine, the same program, which does the steps and stays in memory for 10 minutes after its last
+work, and longer while a page waits to close. Notes, places with a name, faults, settings and the profile of its browser are in
+.offhandy in the user's folder. --version prints the version.
+--help WORD explains one step, for example --help key.
+offhandy config lists the settings, and offhandy config KEY VALUE sets one: which computer use comes first (order), in which browser --open
+works (browser) and Offhandy's own window runs (own-browser), notes, places and faults (learn), the frame and the card (view). Only the user decides that.
+offhandy doctor says whether this PC has what Offhandy needs, and what to do when not. It changes no setting.
+offhandy hands --help explains the last resort, for apps in which nothing else works: the real mouse and keyboard. It is off until the user
+switches it on.
+offhandy mcp is an MCP server on stdin and stdout, for programs whose tools come that way. Its one tool takes the same words, and its
+answer holds the picture of a --look.

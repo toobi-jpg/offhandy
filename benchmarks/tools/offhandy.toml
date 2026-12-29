@@ -1,0 +1,12 @@
+name = "Offhandy"
+version = "0.1.0"
+licence = "MIT"
+home = "https://github.com/toobi-jpg/offhandy"
+kinds = ["web", "desktop"]
+mode = "MCP server, as its plugin for Claude Code starts it, but without the skill that the plugin also brings. Its notes and its browser profile are empty before each run"
+bring = { "target/release/offhandy.exe" = 'C:\lab\offhandy' }
+server = "offhandy"
+start = ['C:\lab\offhandy\offhandy.exe', "mcp"]
+always_load = true  # as in .claude-plugin/plugin.json
+keeps_after = 50  # seconds: when the agent did not say --done, the steps of a job are kept only 45 seconds after its last call
+fresh = { '%USERPROFILE%\.offhandy' = ["bin"] }

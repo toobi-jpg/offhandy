@@ -1,0 +1,60 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test traps page</title><style>body{font:15px sans-serif;margin:0;padding:0 16px 40px}section{padding:8px 0}.box{width:110px;height:50px;background:#acf;margin:8px 0}@keyframes show{from{opacity:.5}}</style></head><body>
+<!-- Pages that make a careless step do something twice, or report what did not happen. st() reports to /log, in order (n). -->
+<section><button id="top" style="height:60px">Top button</button></section>
+<section><button onclick="later(()=>window.open('events.html','late','left=300,top=300,width=400,height=300'))">Late popup</button> <button onclick="later(()=>window.open('events.html?tab'))">Late tab</button>
+<button onclick="window.open('chain.html','chain','width=500,height=300')">First popup</button> <button onclick="window.open('short.html','short','width=400,height=300')">Short popup</button> <button onclick="st('plain','clicked')">Plain button</button> <a href="/nothing" onclick="window.t0=performance.now()">Nothing there</a> <button onclick="st('took',Math.round(performance.now()-t0))">How long</button></section>
+<section><input id="add" role="combobox" aria-label="Add product" aria-expanded="false"><div id="products" role="listbox" aria-label="Products"></div><ul id="cart"></ul></section>
+<section><div role="button" onclick="st('deleted',true)">Delete all</div> <button onclick="const end=Date.now()+7000;while(Date.now()<end);">Freeze</button> <a href="x-offhandy-test:info">Write to us</a></section>
+<section><label><input type="checkbox" onclick="st('asked',confirm('Are you sure?'))">Risky box</label> <span><label><input type="checkbox" onchange="st('gone',true);this.closest('span').textContent='Thanks'">Box that goes</label></span>
+<label>Taken back <select onchange="this.value='One'"><option>One</option><option>Two</option></select></label> <label>Status <select onchange="setTimeout(()=>{ if(!confirm('Really archive?')) this.value='Open'; })"><option>Open</option><option>Archived</option></select></label> <label>Loses it <input oninput="if(this.value.length===3) this.blur()" onblur="window.onkeydown=e=>st('shortcut',e.key)"></label> <label><input type="checkbox" onchange="this.checked=false;setTimeout(()=>{const end=Date.now()+7000;while(Date.now()<end);},50)">Box that hangs</label> <label>Digits only <input oninput="this.value=this.value.replace(/\D/g,'')"></label></section>
+<section><div id="acts"></div><input id="restless" role="combobox" aria-label="Restless list" aria-expanded="false"><div id="rests" role="listbox" aria-label="Rests"></div></section>
+<section><ul><li onclick="st('aside','list')">Berlin</li></ul><table><tr><th>Office</th></tr><tr><td onclick="st('aside','cell')">Berlin</td></tr></table>
+<input id="city" role="combobox" aria-label="City"><div id="cities" role="listbox" aria-label="Cities"></div> <input role="combobox" aria-label="Any town"> <input id="area" role="combobox" aria-label="Area" aria-controls="areas"><div id="areas" role="listbox" aria-label="Areas"><div role="option" onclick="st('area',area.value);this.remove()">Berlin</div></div></section>
+<section><button onclick="st('draft',true)">Discard draft</button> <a href="#account" onclick="st('account',true)">Discard account</a> <label><input type="checkbox" onchange="st('mails',true)">Mail address</label> <input aria-label="Mail address" oninput="st('mail',this.value)">
+<div role="menuitem" tabindex="0" onclick="st('rooms',true)"><a href="#rooms">Rooms</a></div> <b>Guests</b> <input role="combobox" aria-label="Guests"> <button onclick="st('guests',true)">Guests</button>
+<a href="#thrown" onclick="st('thrown','link')">Throw away</a> <button onclick="st('thrown','first')">Throw away</button> <button onclick="st('thrown','second')">Throw away</button>
+<div role="tree" aria-label="Orders"><div role="treeitem" tabindex="0" aria-selected="false" onclick="st('order','opened')">Order 123 <button onclick="event.stopPropagation();st('order','cancelled')">Cancel Order 123</button></div></div></section>
+<section><button id="danger" onclick="st('danger',true)">Delete it all</button> <span id="inner"></span></section>
+<section><input id="harbour" role="combobox" aria-label="Harbour" aria-controls="harbours"><div id="harbours" role="listbox" aria-label="Harbours"></div> <input id="filter" role="combobox" aria-label="Filter"><table><tr><th>Town</th></tr><tr id="live"></tr></table>
+<input role="combobox" aria-label="Quay" aria-controls="quays" aria-expanded="true"><div id="quays" role="listbox" aria-label="Quays"><div role="option">Bremen</div></div> <div id="guide"></div></section>
+<section><textarea aria-label="Short note" maxlength="50"></textarea> <label>Heading <input id="heading" value="Heading"></label> <div id="hinted" contenteditable="true" role="textbox" aria-label="Message to all"><span contenteditable="false">Message to all</span></div></section>
+<section id="issues"><button>Issue #1</button> <button>Issue #3</button></section>
+<section><button onclick="st('menu',1);fetch('/later').then(()=>{if(P.has('whole')) this.insertAdjacentHTML('afterend','<button onclick=&quot;st(\'exact\',true)&quot;>Sub</button>')})">Packages</button> <button onclick="st('part',true)">Sub entry</button></section>
+<section><div id="slow" class="box" draggable="true">Slow card</div><div id="quick" class="box" draggable="true">Quick card</div><div id="bin" class="box">Drop here</div></section>
+<section><a href="/report.txt">Get the report</a> <a href="/report.txt" target="_blank">Report in a tab</a> <a href="/long">Long download</a> <button onclick="document.body.append(Object.assign(document.createElement('iframe'),{src:'/report.txt',hidden:true}))">Export</button> <a href="events.html">Go away</a></section>
+<section><textarea id="lines" aria-label="Lines"></textarea> <iframe id="frame" title="Outer site" width="560" height="150"></iframe></section>
+<section><button onclick="fetch('/never.js').then(()=>this.after('Report ready'))">Make report</button> <p>Parcel <my-id>#123</my-id> of today</p><my-card><p>Total: 500 dollars</p><p>Paid already</p></my-card> <my-save></my-save></section>
+<div style="height:3000px"></div><button onclick="st('far','clicked')">Far button</button>
+<script>
+let N=0; const P=new URLSearchParams(location.search), later=f=>setTimeout(f,1200), shop=P.get('shop');
+function st(k,v){ fetch('/log',{method:'POST',keepalive:true,body:JSON.stringify({n:N++,k,v,c:P.get('case')||'',t:Math.round(performance.now())})}); }
+document.getElementById('top').onclick=()=>st('top','clicked');
+// A shop that shows the product only when its server has answered, or that loads the page again.
+const count=()=>+sessionStorage.count||0, show=()=>cart.innerHTML='<li>Milk in the cart</li>'.repeat(count());
+const buy=()=>{ sessionStorage.count=count()+1; st('added',count()); if(shop==='reload') location.reload(); else setTimeout(show,1500); };
+add.oninput=()=>{ products.innerHTML=add.value?'<div role="option">Milk</div>':''; if(products.firstChild) products.firstChild.onclick=buy; }; add.onkeydown=e=>{ if(e.key==='Enter') buy(); };
+if(shop==='reload') show();
+// A frame that goes away with the choice in it, and a new one comes. A list that draws its entries anew for each picture, until 1.5 s after the last letter.
+let acted=0, letters=0, calm=0; const frames=()=>acts.innerHTML='<iframe title="Acts" srcdoc="<select aria-label=Action onchange=parent.act()><option>None</option><option>Archive</option></select>"></iframe>';
+const act=()=>{ st('acted',++acted); frames(); }; window.act=act; if(P.has('acts')) frames();
+heading.oninput=()=>st('heading',heading.value); hinted.oninput=()=>st('hinted',hinted.innerText);
+issues.onclick=e=>st('issue',e.target.textContent); later(()=>issues.append(Object.assign(document.createElement('button'),{textContent:'Issue #2'})));
+city.oninput=()=>setTimeout(()=>{ cities.innerHTML='<div role="option">Berlin</div>'; cities.firstChild.onclick=()=>{ cities.innerHTML=''; st('city',city.value); }; },300);
+// A table that shows what somebody types, and a list that comes later. &guide: an entry of the same name in a frame. &inner: a field in a frame that goes after two letters, and then a button has the focus.
+const live_table=()=>live.innerHTML='<td onclick="st(\'live\',true)">Berlin</td>'; filter.oninput=live_table;
+harbour.oninput=()=>{ live_table(); setTimeout(()=>{ harbours.innerHTML='<div role="option">Berlin</div>'; harbours.firstChild.onclick=()=>{ harbours.innerHTML=''; st('harbour',harbour.value); }; },300); };
+if(P.has('guide')) guide.innerHTML='<iframe title="Guide" height="60" srcdoc="<div role=listbox aria-label=Towns><div role=option onclick=parent.st(`guide`,true)>Berlin</div></div>"></iframe>';
+if(P.has('inner')) inner.innerHTML='<iframe title="Inner" height="40" srcdoc="<input aria-label=\'Goes away\' oninput=\'if(value.length>1) parent.goes()\'>"></iframe>'; const goes=()=>{ inner.remove(); danger.focus(); }; window.goes=goes;
+const draw=()=>{ if(calm) rests.innerHTML='<div role="option" style="animation:show 1s">Milk</div>'; if(performance.now()<calm) requestAnimationFrame(draw); };
+restless.oninput=()=>{ st('letters',++letters); const drawn=performance.now()<calm; calm=performance.now()+1500; if(!drawn) draw(); };
+rests.onmousedown=e=>{ e.preventDefault(); calm=0; rests.innerHTML=''; restless.value='Milk'; st('taken',true); };
+slow.ondragstart=e=>{ e.dataTransfer.setData('text/plain','slow'); const end=Date.now()+6000; while(Date.now()<end); }; quick.ondragstart=e=>e.dataTransfer.setData('text/plain','quick');
+bin.ondragover=e=>e.preventDefault(); bin.ondrop=e=>{ e.preventDefault(); st('drop',e.dataTransfer.getData('text/plain')); };
+if(P.get('dirty')) addEventListener('beforeunload',e=>e.preventDefault());
+for(const r of P.get('roles')?.split(',')??[]) document.body.insertAdjacentHTML('afterbegin',`<iframe role="${r}" title="Frame" height="40" srcdoc="<button onclick=parent.st('${r}',1)>In ${r}</button>"></iframe>`);
+if(P.get('frame')) frame.src=P.get('frame'); if(P.get('focus')) lines.focus(); lines.oninput=()=>st('lines',lines.value);
+document.querySelector('my-id').attachShadow({mode:'open'}).innerHTML='<span><slot></slot></span>'; document.querySelector('my-card').attachShadow({mode:'open'}).innerHTML='<div>Your order <slot></slot></div>'; { const save=document.querySelector('my-save'); save.attachShadow({mode:'open'}).textContent='Save the order'; save.onclick=()=>st('saved',true); }
+const hang=()=>{ const end=Date.now()+14000; while(Date.now()<end); }; if(P.has('stream')) fetch('/long');
+addEventListener('message',e=>{ if(e.data.k) st(e.data.k,e.data.v); if(e.data.freeze){ frame.remove(); setTimeout(hang,300); } });
+st('load',location.search);
+</script></body></html>

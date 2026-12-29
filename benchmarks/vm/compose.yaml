@@ -1,0 +1,32 @@
+# Windows 11 Enterprise in a container (90 days evaluation, downloaded from Microsoft at the first start; its terms apply)
+services:
+  windows: &vm
+    image: dockurr/windows:6.06
+    container_name: windows
+    environment:
+      VERSION: "11e"
+      RAM_SIZE: "6G"
+      CPU_CORES: "8"
+      DISK_SIZE: "64G"
+      USERNAME: "bench"
+      PASSWORD: "${VM_PASSWORD}"
+      LANGUAGE: "English"
+      REGION: "en-US"
+      KEYBOARD: "en-US"
+    devices: [/dev/kvm, /dev/net/tun]
+    cap_add: [NET_ADMIN]
+    dns: [1.1.1.1, 8.8.8.8]
+    ports: ["127.0.0.1:8006:8006", "127.0.0.1:7777:7777"]   # the screen, for a browser; and the runner, for vmrun.py
+    volumes: ["./storage:/storage", "./clean:/clean:ro", "./oem:/oem"]
+    networks: [lab]
+    restart: unless-stopped
+    stop_grace_period: 2m
+  second:   # ./setup.sh second
+    <<: *vm
+    container_name: windows-2
+    profiles: [second]
+    ports: ["127.0.0.1:8007:8006", "127.0.0.1:7778:7777"]
+    volumes: ["./storage-2:/storage", "./clean:/clean:ro", "./oem:/oem"]
+networks:
+  lab:
+    driver_opts: {com.docker.network.bridge.name: lab0}

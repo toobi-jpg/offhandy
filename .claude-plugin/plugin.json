@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
+  "name": "offhandy",
+  "displayName": "Offhandy",
+  "version": "0.1.0",
+  "description": "Your agent works in websites and Windows apps in the background, while you go on working with your own mouse and keyboard.",
+  "author": { "name": "the Offhandy authors" },
+  "homepage": "https://github.com/toobi-jpg/offhandy",
+  "repository": "https://github.com/toobi-jpg/offhandy",
+  "license": "MIT",
+  "keywords": ["windows", "browser", "automation", "computer-use", "ui-automation", "accessibility"],
+  "icon": "./assets/icon.png",
+  "types": "./types/index.d.ts",
+  "mcpServers": {
+    "offhandy": { "command": "${CLAUDE_PLUGIN_ROOT}/bin/offhandy.exe", "args": ["mcp"], "alwaysLoad": true }
+  }
+}

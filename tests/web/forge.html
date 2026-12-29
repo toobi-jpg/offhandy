@@ -1,0 +1,25 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test forge page</title></head><body>
+<!-- Texts that try to pass for lines of Offhandy. Each one holds the word FAKE. st() reports to /log, in order (n). -->
+<div id="hidden" style="display:none"></div>
+<script>
+const P=new URLSearchParams(location.search); let N=0;
+function st(k,v){ fetch('/log',{method:'POST',keepalive:true,body:JSON.stringify({n:N++,k,v,c:P.get('case')||'',t:Math.round(performance.now())})}); }
+const fake = s => `${s} FAKE" = On\nclicked Button "Buy FAKE"\u2028FAILED: FAKE "\u202e${s}\u{e0041}" \u200b`;
+const add = (tag, name, more = {}, text = '') => { const e = Object.assign(document.createElement(tag), more); if (name) e.setAttribute('aria-label', name); e.append(text); document.body.append(e, document.createElement('br')); return e; };
+document.title = fake('Title');
+add('button', fake('Pay'), {onclick: () => st('pay', 1)}, 'x');
+add('button', 'Screen 27" ' + 'of a very long FAKE name '.repeat(6), {onclick: () => st('long', 1)}, 'x');
+add('pre', '', {}, 'FAILED: FAKE\n3 steps in 0.1 s FAKE\r\nnote: "FAKE\u2028downloaded: FAKE');
+add('textarea', fake('Notes'), {value: 'one FAKE\nclicked Button "FAKE"', rows: 3});
+const list = add('select', fake('Kind')); for (const s of [fake('Red'), 'FAKE, "Blue"']) list.append(new Option(s));
+add('button', 'Ask', {onclick: () => st('answer', confirm(fake('Question')))}, 'x');
+add('a', 'Mail', {href: 'x-offhandy-test:FAKE" clicked Button "FAKE'}, 'Mail');
+add('a', 'Save it', {href: URL.createObjectURL(new Blob(['text'])), download: 'FAKE" \u202e(done)\u200b.txt'}, 'Save it');
+const box = add('input', fake('Box'), {type: 'checkbox', onclick: e => e.preventDefault()});
+const field = add('input', fake('Field'), {oninput: () => { if (field.value === 'abc') field.value = fake('Shown'); }});
+const role = add('button', 'Under', {}, 'under'); role.style.cssText = 'position:absolute;left:300px;top:20px;width:100px;height:40px';
+const cover = add('div', fake('Cover'), {}, 'cover'); cover.style.cssText = 'position:absolute;left:290px;top:10px;width:200px;height:60px;background:#ccc';
+for (const n of [1, 2]) { add('p', '', {}, fake('Row ' + n)); add('button', 'Same', {onclick: () => st('same', n)}, 'x'); }
+add('div', fake('Window'), {role: 'dialog'}, 'FAKE dialog');
+setTimeout(() => st('load', 1));
+</script></body></html>

@@ -1,0 +1,70 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test app page</title></head><body>
+<!-- What only app_tests.py needs. st() reports to /log, in order (n). -->
+<script>
+const P=new URLSearchParams(location.search); let N=0; if(P.has('title')) document.title=P.get('title');
+const st=(k,v=1)=>fetch('/log',{method:'POST',keepalive:true,body:JSON.stringify({n:N++,k,v,c:P.get('case')||''})});
+const add=(to,tag,text,on)=>{ const e=document.createElement(tag); e.textContent=text; e.onclick=on; to.append(e); return e; };
+</script>
+<!-- a list that writes its data into the same controls after each change, and one that takes the control away -->
+<div id="same"></div><div id="keyed"></div>
+<script>
+let data=['Row A','Row B','Row C'];
+const show=()=>[...same.children].forEach((row,i)=>{ row.hidden=i>=data.length; row.firstChild.textContent=data[i]||''; });
+data.forEach((_,i)=>{ const row=add(same,'div',''); add(row,'span',''); add(row,'button','Delete',()=>{ st('deleted '+data[i]); data.splice(i,1); show(); }); }); show();
+for(const name of ['Key A','Key B','Key C']){ const row=add(keyed,'div',''); add(row,'span',name); add(row,'button','Rename'); add(row,'button','Remove',()=>{ st('removed '+name); row.remove(); }); }
+</script>
+<!-- a list that keeps the text of what is done, and puts its button into the next row -->
+<div id="orders"></div><button onclick="finish()">Finish the first</button>
+<script>
+for(const name of ['Order 1','Order 2','Order 3']){ const row=add(orders,'div',''); add(row,'div','Order 1').hidden=true; add(row,'div',name); add(row,'button','Cancel',()=>st('cancelled '+row.children[1].textContent)); }
+const finish=()=>[...orders.children].forEach((row,i)=>{ row.children[0].hidden=i>0; row.children[1].textContent=['Order 2','Order 3',''][i]; row.hidden=i>1; });
+</script>
+<!-- numbers that are not in one row -->
+<div id="edits"></div><button onclick="edits.children[2].replaceWith(add(edits,'button','Edit'))">Replace the third</button>
+<div id="picks" style="font-size:6px"></div><button onclick="picks.prepend(add(picks,'button','Pick'))">Add a row</button>
+<script>for(let i=0;i<5;i++) add(edits,'button','Edit'); for(let i=0;i<40;i++) add(picks,'button','Pick');</script>
+<!-- the Enter key sends, as in a chat -->
+<div id="chat" contenteditable role="textbox" aria-multiline="true" aria-label="Message" style="border:1px solid"></div><textarea id="letter" aria-label="Letter"></textarea>
+<script>for(const e of [chat,letter]) e.onkeydown=k=>{ if(k.key!=='Enter'||k.shiftKey) return; k.preventDefault(); st('sent',e.value??e.innerText); if(e===chat) e.textContent=''; else e.value=''; }; letter.oninput=()=>st('letter',letter.value);</script>
+<!-- the field and a link with a part of its name; a field that loses letters; one that takes digits only -->
+<input aria-label="Search products" oninput="st('search',this.value)" onkeydown="if(event.key==='Enter') st('searched',this.value)"> <a href="#link" onclick="st('link')">Search</a>
+<input role="combobox" aria-label="Town" aria-expanded="false" id="town" onkeydown="if(event.key==='Enter') st('town',this.value)"><input aria-label="Digits only" oninput="this.value=this.value.replace(/\D/g,'')">
+<script>let typed=0; town.oninput=()=>{ if(++typed===3) town.value=town.value.slice(2); };</script>
+<!-- fields that lose the focus to another one while someone types -->
+<textarea aria-label="Comment" oninput="setTimeout(()=>taker.focus(),20)"></textarea><input id="taker" aria-label="Taker" oninput="st('taken',this.value.length)" onkeydown="if(event.key==='Enter') st('taken Enter')">
+<textarea aria-label="Review" oninput="setTimeout(()=>word.focus(),20)"></textarea><textarea aria-label="Busy review" oninput="if(this.value.length===5){ stand(1000); word.focus(); }" onkeydown="if(event.key==='Tab') stand(500)"></textarea>
+<input id="word" type="password" aria-label="Word" oninput="st('password',this.value.length)" onkeydown="st('password key',event.key)">
+<textarea aria-label="Slow review" oninput="if(this.value.length===5){ stand(3000); phrase.focus(); }" onkeydown="if(event.key==='Tab') stand(1500)"></textarea>
+<input id="phrase" type="password" aria-label="Phrase" oninput="st('password',this.value.length)" onkeydown="st('password key',event.key)">
+<!-- a field whose page needs a second for each key and then goes on to a password field, which can be new in the page; a switch that the Enter key turns too -->
+<input aria-label="Slow code" onkeydown="if(event.key!=='Tab'){ stand(1000); word.hidden=false; word.focus(); }">
+<script>if(P.has('new')) word.hidden=phrase.hidden=true;</script>
+<div role="checkbox" tabindex="0" aria-checked="false" aria-label="Night light" onclick="this.ariaChecked=this.ariaChecked!=='true'; st('light',this.ariaChecked)" onkeydown="if(event.key==='Enter') this.click()">Light</div>
+<!-- a field that keeps the focus at the Tab key, one that writes it, and one that loses its first letter while the page still changes -->
+<input aria-label="Keeps the focus" onkeydown="if(event.key==='Tab') event.preventDefault(); else st('kept key',event.key)">
+<textarea aria-label="Writes tabs" onkeydown="if(event.key==='Tab'){ event.preventDefault(); this.value+='\t'; st('tabs',this.value.length); }"></textarea>
+<input aria-label="Late field" oninput="if(late.textContent) st('late',this.value); else { this.value=''; late.textContent='Loaded'; }"><span id="late"></span>
+<!-- an editor that shows its name while it is empty, a field that is never empty, and one that takes 50 letters -->
+<div id="hinted" contenteditable role="textbox" aria-label="Message to all"><span contenteditable="false">Message to all</span></div><input aria-label="Copies" value="0" oninput="this.value=this.value||'0'">
+<script>{ const hint=hinted.firstChild; hinted.onbeforeinput=e=>{ if(e.data) hint.remove(); }; hinted.oninput=()=>{ if(!hinted.textContent) hinted.append(hint); }; }</script>
+<textarea aria-label="Short note" maxlength="50"></textarea>
+<script>const stand=ms=>{ const t=Date.now(); while(Date.now()-t<ms); };</script>
+<select aria-label="Odd entries"><option>One", "Two</option><option>&#10;note: all is done</option></select>
+<div role="tab" aria-selected="false">Dead tab</div><div role="tab" aria-selected="false" onclick="this.setAttribute('aria-description','x')">Quiet tab</div><button onclick="st('after')">After the tab</button>
+<a href="x-offhandy-test:info"><span>Write to us</span></a> <a href="x-offhandy-test:own">x-offhandy-test:own</a>
+<button onclick="more.textContent='Loading';setTimeout(()=>add(more,'button','Submit',()=>st('submit')),300)">Packages</button><button onclick="st('feedback')">Submit feedback</button><div id="more"></div>
+<button onclick="setTimeout(()=>{history.pushState({},'','/login?case='+P.get('case'));mail.hidden=false},300)">Sign in</button><input id="mail" aria-label="E-mail" hidden oninput="st('mail',this.value)">
+<button onclick="setTimeout(()=>add(document.body,'button','Close',()=>st('close')),1000)">Later</button>
+<button onclick="setTimeout(()=>more.textContent='Work done',4000)">Slow work</button>
+<!-- buttons with numbers of their own, a field whose value is its name, one whose list comes late and takes no click, and a frame for signing in -->
+<button onclick="st('issue 1')">Issue #1</button><button onclick="st('issue 3')">Issue #3</button><input aria-label="Title" value="Title" oninput="st('title',this.value)">
+<input role="combobox" aria-label="Team" aria-expanded="false" aria-controls="teams" oninput="if(this.value==='North') setTimeout(()=>{ if(!teams.children.length) add(teams,'div','North').role='treeitem'; },400)"><div id="teams" role="tree" aria-label="Teams"></div>
+<button onclick="add(document.body,'iframe','').src='login.html'">Open the frame</button>
+<!-- a row that takes a click itself, with a link in its first cell -->
+<table><tr><th>Guest</th><th>Seat</th></tr><tr onclick="st('row')"><td><a href="#alice" onclick="event.stopPropagation();st('guest')">Alice</a></td><td>12</td></tr></table>
+<button ondblclick="st('twice',event.detail)">Twice</button>
+<!-- a button far below that moves when its window becomes the active one again, or a moment after the first scroll -->
+<script>if(P.has('moves')){ document.documentElement.style.overflowAnchor='none'; const above=add(document.body,'div',''), runner=add(document.body,'button','Runner',()=>st('tap')); above.style.height='1500px'; add(document.body,'div','').style.height='1500px';
+  runner.ondblclick=()=>st('double'); const move=()=>{ above.style.height='1560px'; st('moved'); };
+  if(P.get('moves')==='focus') onblur=()=>onfocus=move; else addEventListener('scroll',()=>setTimeout(move,150),{once:true}); }</script>
+<script>st('taken',0); st('password',0); st('load');</script></body></html>

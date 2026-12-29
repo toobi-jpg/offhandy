@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Team board</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<style>
+  main { max-width: 80rem; }
+  #board { display: grid; grid-template-columns: repeat(4, minmax(12rem, 1fr)); gap: 1rem; overflow-x: auto; }
+  #board section { padding: .75rem; background: #e6eaf1; border-radius: .75rem; }
+  #board h2 { display: flex; justify-content: space-between; margin: 0 .25rem .5rem; font-size: 1rem; }
+  ol { min-height: 12rem; margin: 0; padding: 0; list-style: none; }
+  li { padding: .75rem; margin-bottom: .5rem; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; box-shadow: 0 1px 2px #0002; cursor: grab; }
+  li.held { opacity: .4; }
+  li.before { box-shadow: 0 -.35rem 0 -1px var(--main); }
+  ol.last::after { content: ''; display: block; border-top: 3px solid var(--main); }
+</style>
+<header class="top"><b>Team board</b></header>
+<main>
+  <h1>This month</h1>
+  <p class="soft">Drag a card to another column when its state changes. The first card of a column is the most important one.</p>
+  <div id="board"></div>
+</main>
+<script type="module">
+import { api, make } from '/site.js';
+const COLUMNS = ['Backlog', 'In progress', 'Review', 'Done'], board = document.getElementById('board');
+const cards = await api('cards');  // the lowest place is on top of its column
+let held;
+
+function draw() {
+  board.replaceChildren(...COLUMNS.map(column => {
+    const here = cards.filter(card => card.column === column).sort((a, b) => a.place - b.place);
+    const box = make('section', {}, make('h2', {}, column, make('span', { className: 'soft' }, here.length)), make('ol', { ariaLabel: column }, ...here.map(card => {
+      const item = make('li', { draggable: true }, card.title);
+      item.dataset.id = card.id;
+      return item;
+    })));
+    box.dataset.column = column;
+    return box;
+  }));
+}
+
+// Where a card lands: above the card on which it is dropped, or else at the end.
+function target(event) {
+  const box = event.target.closest('section');
+  if (!held || !box) return;
+  event.preventDefault();
+  const items = [...box.querySelectorAll('li')].filter(item => +item.dataset.id !== held.id);
+  const next = items.findIndex(item => event.clientY <= item.getBoundingClientRect().bottom);
+  return { box, items, next: next < 0 ? items.length : next };
+}
+const clear = () => board.querySelectorAll('.before, .last').forEach(item => item.classList.remove('before', 'last'));
+
+board.addEventListener('dragstart', event => {
+  held = cards.find(card => card.id === +event.target.dataset.id);
+  event.dataTransfer.effectAllowed = 'move';
+  event.dataTransfer.setData('text/plain', held.title);
+  setTimeout(() => event.target.classList.add('held'));
+});
+board.addEventListener('dragover', event => {
+  const to = target(event);
+  clear();
+  if (to) to.items[to.next] ? to.items[to.next].classList.add('before') : to.box.querySelector('ol').classList.add('last');
+});
+board.addEventListener('drop', event => {
+  const to = target(event);
+  if (!to) return;
+  const place = item => cards.find(card => card.id === +item.dataset.id).place, above = to.items[to.next - 1], below = to.items[to.next];
+  const between = above && below ? (place(above) + place(below)) / 2 : above ? place(above) + 1 : below ? place(below) - 1 : 0;
+  Object.assign(held, { column: to.box.dataset.column, place: between });
+  api(`cards/${held.id}`, 'PATCH', { column: held.column, place: held.place });
+  held = null;
+  draw();  // now, not after the answer: by then the next card may be on its way
+});
+board.addEventListener('dragend', () => { held = null; draw(); });
+draw();
+</script>
+</html>

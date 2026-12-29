@@ -1,0 +1,24 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test guard page</title><style>body{font:15px sans-serif;margin:0}section{height:40px}#frame{position:absolute;left:400px;top:0;border:0}</style></head><body>
+<!-- Ways to another program of the user, and password fields that do not look like one. &frame: a page in a frame. &many: 320 fields before the last one. -->
+<section><svg width="120" height="30"><a href="x-offhandy-test:svg" aria-label="Drawn link"><rect width="120" height="30" fill="#8cf"/></a></svg></section>
+<section><img usemap="#map" width="100" height="30" alt="Map" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"><map name="map"><area shape="rect" coords="0,0,100,30" href="x-offhandy-test:area" alt="Region"></map> <img usemap="#plain" width="100" height="30" alt="Plain map" src="data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"><map name="plain"><area shape="rect" coords="0,0,100,30" href="#plain" alt="Plain region"></map></section>
+<section><form id="form" action="x-offhandy-test:form"><input name="q" aria-label="Question"> <button>Ask them</button> <button formaction="/events.html">Ask here</button></form></section>
+<section><button onclick="location.href='x-offhandy-test:script'">Script</button> <button onclick="setTimeout(()=>{const a=document.createElement('a');a.href='x-offhandy-test:late';a.click()},50)">Late script</button></section>
+<section><input type="PASSWORD" aria-label="Code"> <input autocomplete="Current-Password" aria-label="Shown code" value="hunter2"> <x-closed></x-closed> <x-closed></x-closed> <button id="give">Give it the focus</button> <x-closed></x-closed> <button id="golist">Go to the list</button></section>
+<div id="many"></div>
+<section><input autocomplete="new-password" aria-label="Late code" value="hunter2"> <input autocomplete="current-password" role="combobox" aria-label="Box code" value="hunter2"> <input autocomplete="current-password" role="spinbutton" aria-label="Count code" value="hunter2"> <input autocomplete="current-password" role="button" aria-label="Button code" value="hunter2"> <input aria-label="Last field"></section>
+<script>
+let N=0; const P=new URLSearchParams(location.search), $=id=>document.getElementById(id);
+function st(k,v){ fetch('/log',{method:'POST',keepalive:true,body:JSON.stringify({n:N++,k,v,c:P.get('case')||'',t:Math.round(performance.now())})}); }
+const [closed,plain,list]=[...document.querySelectorAll('x-closed')].map(e=>e.attachShadow({mode:'closed'})); closed.innerHTML='<input type="password" aria-label="Closed code">'; plain.innerHTML='<input aria-label="Closed name">'; list.innerHTML='<select aria-label="Closed list"><option>One</option><option>Two</option></select><input aria-label="Closed note">'; $('golist').onclick=()=>list.firstChild.focus();
+plain.firstChild.oninput=e=>st('name',e.target.value);
+for(const e of [...document.querySelectorAll('[type=PASSWORD],[autocomplete]'),closed.firstChild]) for(const type of ['keydown','input']) e.addEventListener(type,()=>st('secret',e.ariaLabel));
+$('give').onclick=()=>closed.firstChild.focus();
+let sent=0; $('form').onsubmit=()=>st('sent',++sent);
+if(P.has('many')) $('many').innerHTML='<input> '.repeat(320);
+if(P.has('frame')) document.body.insertAdjacentHTML('beforeend',`<iframe id="frame" title="Guest" width="300" height="200" src="${P.get('frame')}"></iframe>`);
+if(P.has('hidden')){ const e=document.createElement('x-frame'); document.body.append(e); e.attachShadow({mode:'closed'}).innerHTML=`<iframe title="Hidden site" width="400" height="60" src="${P.get('hidden')}"></iframe>`; }
+if(P.has('edit')){ const e=document.createElement('div'); e.contentEditable=true; document.body.append(e); e.attachShadow({mode:'closed'}).innerHTML='<input type="password" aria-label="Edit code">'; }
+if(P.has('body')) document.body.attachShadow({mode:'closed'}).innerHTML='<input type="password" aria-label="Body code"><slot></slot>';
+st('load',1);
+</script></body></html>

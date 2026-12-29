@@ -1,0 +1,9 @@
+# Every PC gets the files as they are here, also one whose Git writes Windows line ends: cargo fmt takes only these.
+* text=auto eol=lf
+*.bin binary
+# The language bar on GitHub shows what the program is written in. The tests and the benchmark are in Python.
+benchmarks/** -linguist-detectable
+tests/** -linguist-detectable
+# Made by scripts/hand.mjs and benchmarks/report.py, so GitHub folds them in a pull request.
+hooks/hand.ts linguist-generated
+assets/*.svg linguist-generated

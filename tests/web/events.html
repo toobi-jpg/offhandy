@@ -1,0 +1,2 @@
+<!doctype html><title>Events</title><body><input id=n><div id=e contenteditable style="width:300px;height:60px;border:1px solid"></div><input id=t><pre id=log></pre>
+<script>const o=new Set();for(const k of ['focusin','input','beforeinput'])document.addEventListener(k,e=>{o.add(k+(e.isTrusted?' trusted':' FAKE'));log.textContent=[...o]},true)</script>

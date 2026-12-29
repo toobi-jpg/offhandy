@@ -1,0 +1,7 @@
+# the token and the password of your VM
+secret/
+oem/token
+oem/*.msi
+oem/python.exe
+storage*/
+clean/

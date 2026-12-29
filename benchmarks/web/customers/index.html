@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Customers</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<style>
+  main { max-width: 80rem; }
+  #search { flex: 1 1 16rem; width: auto; }
+  #country { width: auto; }
+  td:last-child { width: 3rem; padding: .1rem .5rem; }
+  .number { text-align: right; font-variant-numeric: tabular-nums; }
+</style>
+<header class="top"><b>Customers</b></header>
+<main>
+  <h1>Customers</h1>
+  <div class="card">
+    <div class="row">
+      <input id="search" type="search" aria-label="Search customers" placeholder="Search by name, city or contact">
+      <select id="country" aria-label="Country"><option value="">All countries</option></select>
+      <span id="count" class="soft" role="status"></span>
+    </div>
+    <table>
+      <thead><tr><th>No.</th><th>Name</th><th>City</th><th>Country</th><th>Contact</th><th>Phone</th><th class="number">Credit limit</th><th>Status</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+    <nav class="row end" id="pages" aria-label="Pages" style="margin-top: 1rem"></nav>
+  </div>
+</main>
+<dialog id="edit" aria-labelledby="who">
+  <form method="dialog">
+    <h2 id="who"></h2>
+    <p><label for="contact">Contact</label><input id="contact" name="contact" required></p>
+    <p><label for="phone">Phone</label><input id="phone" name="phone" type="tel" required></p>
+    <p><label for="limit">Credit limit</label><input id="limit" name="limit" type="number" min="0" step="500" required></p>
+    <p><label for="state">Status</label><select id="state" name="state"><option>Active<option>Paused<option>Closed</select></p>
+    <div class="row end"><button value="cancel" formnovalidate>Cancel</button><button class="main" value="save">Save</button></div>
+  </form>
+</dialog>
+<script type="module">
+import { api, make, note } from '/site.js';
+const SIZE = 20, FIELDS = ['contact', 'phone', 'limit', 'state'];
+const $ = id => document.getElementById(id), dialog = $('edit'), form = dialog.querySelector('form');
+const customers = await api('customers');
+$('country').append(...[...new Set(customers.map(c => c.country))].sort().map(name => make('option', {}, name)));
+let page = 0, timer, open;
+
+function draw() {
+  // Each word has to be somewhere in the row, so "harbour ghent" finds the one in Ghent.
+  const words = $('search').value.toLowerCase().split(/\s+/), country = $('country').value;
+  const found = customers.filter(c => (!country || c.country === country) && words.every(word => `${c.id} ${c.name} ${c.city} ${c.country} ${c.contact}`.toLowerCase().includes(word)));
+  const pages = Math.max(1, Math.ceil(found.length / SIZE));
+  page = Math.min(page, pages - 1);
+  $('count').textContent = `${found.length} customers`;
+  $('rows').replaceChildren(...found.slice(page * SIZE, (page + 1) * SIZE).map(c => {
+    const pencil = make('button', { className: 'icon', ariaLabel: `Edit ${c.name}`, onclick: () => edit(c), innerHTML: '<svg viewBox="0 0 24 24"><path d="M4 20l1-5L16 4l4 4L9 19z"/></svg>' });
+    return make('tr', {}, ...[c.id, c.name, c.city, c.country, c.contact, c.phone].map(text => make('td', {}, text)), make('td', { className: 'number' }, c.limit.toLocaleString('en')), make('td', {}, c.state), make('td', {}, pencil));
+  }));
+  const go = (label, to, name = label) => make('button', { onclick: () => { page = to; draw(); }, disabled: to < 0 || to >= pages || to === page, ariaLabel: name, ariaCurrent: to === page ? 'page' : null }, label);
+  $('pages').replaceChildren(go('Previous', page - 1), ...Array.from({ length: pages }, (_, n) => go(`${n + 1}`, n, `Page ${n + 1}`)), go('Next', page + 1));
+}
+
+function edit(customer) {
+  open = customer;
+  $('who').textContent = `${customer.name}, ${customer.city}`;
+  for (const name of FIELDS) form[name].value = customer[name];
+  dialog.returnValue = '';
+  dialog.showModal();
+}
+
+dialog.addEventListener('close', async () => {
+  if (dialog.returnValue !== 'save') return;
+  Object.assign(open, await api(`customers/${open.id}`, 'PATCH', { contact: form.contact.value.trim(), phone: form.phone.value.trim(), limit: +form.limit.value, state: form.state.value }));
+  draw();
+  note(`${open.name}, ${open.city} is saved`);
+});
+$('search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { page = 0; draw(); }, 250); });
+$('country').addEventListener('change', () => { page = 0; draw(); });
+draw();
+</script>
+</html>

@@ -1,0 +1,19 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test table page</title><style>body{font:15px sans-serif}td,th{padding:2px 12px}#note{border:1px solid;min-height:40px;white-space:pre-wrap}</style></head><body>
+<!-- A table whose rows have buttons with the same name, and an editor. &data: the rows move up in the same elements when one is deleted.
+&ends: then the first one has no button any more. -->
+<table id="orders" aria-label="Orders"><thead><tr><th>Order</th><th>City</th><th>Pieces</th><th></th><th>Paper</th></tr></thead><tbody></tbody></table>
+<div role="grid" aria-label="Boxes"><div role="row" aria-selected="true"><span role="gridcell"><input type="checkbox" aria-label="Pick"></span><span role="gridcell">Red box</span></div><div role="row"><span role="gridcell"><input type="checkbox" aria-label="Pick" checked></span><span role="gridcell">Blue box</span></div></div>
+<div id="note" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note"></div>
+<button id="add">Add a row</button> <button id="swap">Replace the third</button>
+<script>
+let N=0; const P=new URLSearchParams(location.search), $=id=>document.getElementById(id), body=$('orders').tBodies[0];
+function st(k,v){ fetch('/log',{method:'POST',keepalive:true,body:JSON.stringify({n:N++,k,v,c:P.get('case')||'',t:Math.round(performance.now())})}); }
+let data=P.has('many')?Array.from({length:40},(_,i)=>['N-'+(i+1),'City '+(i+1),i]):[['A-1','Aarhus',12],['A-2','Graz | "north"\nside',7],['A-3','Porto',3],['A-4','',5]];
+const row=d=>{ const r=document.createElement('tr'); r.innerHTML='<td></td><td></td><td></td><td>x <button>Delete</button></td><td><a href="/events.html">Paper</a></td>'; show(r,d); r.querySelector('button').onclick=()=>drop(r); return r; };
+const show=(r,d)=>{ d.forEach((text,i)=>{ if(r.cells[i].textContent!==String(text)) r.cells[i].textContent=text; }); r.cells[4].firstChild.ariaLabel='Paper of '+d[0]; };
+const drop=r=>{ const i=[...body.rows].indexOf(r); st('deleted',data[i][0]); data.splice(i,1); if(P.has('data')){ body.lastChild.remove(); [...body.rows].forEach((r,i)=>show(r,data[i])); body.querySelector('button').hidden=P.has('ends'); } else r.remove(); };
+body.append(...data.map(row));
+$('add').onclick=()=>{ const d=['A-0','Oslo',1]; data.unshift(d); body.prepend(row(d)); };
+$('swap').onclick=()=>body.rows[2].replaceWith(row(data[2]));
+st('load',1);
+</script></body></html>

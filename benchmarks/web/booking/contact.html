@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Contact details</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<style>body { background: var(--card); }</style>
+<form id="form">
+  <div class="grid">
+    <div><label for="name">Name</label><input id="name" autocomplete="name" required></div>
+    <div><label for="phone">Phone</label><input id="phone" type="tel" autocomplete="tel" required></div>
+  </div>
+  <p></p>
+  <div class="row"><button>Use these details</button><span id="state" class="soft" role="status"></span></div>
+</form>
+<script type="module">
+import { api } from '/site.js';
+const $ = id => document.getElementById(id);
+$('form').addEventListener('submit', async event => {
+  event.preventDefault();
+  const { id } = await api('contacts', 'POST', { name: $('name').value.trim(), phone: $('phone').value.trim() });
+  $('state').textContent = 'These details will be used for your booking.';
+  parent.postMessage({ contact: id }, '*');
+});
+$('form').addEventListener('input', () => $('state').textContent = '');
+</script>
+</html>

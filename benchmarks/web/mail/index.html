@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Mail</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<style>
+  body { display: grid; grid-template: auto minmax(0, 1fr) / 11rem 24rem minmax(0, 1fr); height: 100vh; }
+  .top { grid-column: 1 / -1; }
+  .top input { width: 24rem; }
+  nav { padding: .75rem; background: var(--card); border-right: 1px solid var(--line); }
+  nav button { width: 100%; justify-content: space-between; font-weight: 400; border-color: transparent; }
+  nav button[aria-current] { font-weight: 600; background: var(--tint); }
+  #list { position: relative; overflow: auto; background: var(--card); border-right: 1px solid var(--line); }
+  #list > div { position: absolute; left: 0; right: 0; height: 64px; border-bottom: 1px solid var(--line); }
+  #list > div > button { display: block; width: 100%; height: 100%; padding: .4rem 1rem; overflow: hidden; font-weight: 400; text-align: left; border: 0; border-radius: 0; }
+  #list .new, #list time { font-weight: 600; }
+  #list time { float: right; font-weight: 400; color: var(--soft); }
+  #list small { display: block; font-size: .9rem; }
+  /* The tools of a row come up under the pointer or with the keyboard. */
+  #list .tools { position: absolute; right: .5rem; bottom: .25rem; opacity: 0; }
+  #list > div:is(:hover, :focus-within) .tools { opacity: 1; }
+  main { width: 100%; max-width: none; margin: 0; padding: 1.5rem; overflow: auto; }
+  #text { white-space: pre-line; }
+  .menu { position: relative; }
+  .menu ul { position: absolute; z-index: 1; top: calc(100% + .25rem); left: 0; width: 12rem; margin: 0; padding: .25rem; list-style: none; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; box-shadow: 0 .5rem 1.5rem #0003; }
+  .menu li { padding: .4rem .75rem; border-radius: .35rem; cursor: pointer; }
+  .menu li:is(:hover, :focus) { background: var(--tint); }
+  #answer { min-height: 7rem; padding: .75rem; margin: 1rem 0; white-space: pre-wrap; background: var(--card); border: 1px solid #a9b2c1; border-radius: .5rem; }
+</style>
+<header class="top"><b>Mail</b><input id="search" type="search" aria-label="Search in all mails" placeholder="Search in all mails"></header>
+<nav id="folders" aria-label="Folders"></nav>
+<div id="list" role="list" aria-label="Mails"></div>
+<main>
+  <p id="none" class="soft">Choose a mail to read it.</p>
+  <article id="mail" hidden>
+    <h1 id="subject"></h1>
+    <p class="soft" id="from"></p>
+    <div class="row">
+      <button id="reply">Answer</button>
+      <div class="menu"><button id="move" aria-haspopup="menu" aria-expanded="false">Move to</button><ul role="menu" aria-labelledby="move" hidden></ul></div>
+      <button id="trash">Delete</button>
+    </div>
+    <p></p>
+    <section class="card" id="text"></section>
+    <section id="editor" hidden>
+      <div id="answer" role="textbox" aria-multiline="true" contenteditable="true"></div>
+      <div class="row"><button class="main" id="send">Send</button><button id="discard">Discard</button></div>
+    </section>
+  </article>
+</main>
+<script type="module">
+import { api, make, note } from '/site.js';
+const $ = id => document.getElementById(id), FOLDERS = ['Inbox', 'Archive', 'Invoices', 'Orders', 'Private', 'Projects', 'Trash'], HIGH = 64;
+const mails = await api('mails'), day = date => new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }), menu = document.querySelector('.menu ul');
+let folder = 'Inbox', open, timer, rows = [];
+
+// The list holds only the rows that one sees and a few more, as all long lists do.
+function list() {
+  const first = Math.max(0, Math.floor($('list').scrollTop / HIGH) - 4), last = first + Math.ceil($('list').clientHeight / HIGH) + 8;
+  $('list').replaceChildren(make('span', { style: `position: absolute; top: ${rows.length * HIGH}px; height: 1px; width: 1px` }), ...rows.slice(first, last).map((mail, n) => {
+    const row = make('div', { role: 'listitem', ariaSetSize: rows.length, ariaPosInSet: first + n + 1 },
+      make('button', { className: mail.new ? 'new' : '', ariaCurrent: mail === open ? 'true' : null, onclick: () => read(mail) }, make('time', {}, day(mail.day)), mail.from, make('small', {}, mail.subject)),
+      make('span', { className: 'tools' }, make('button', { className: 'icon', ariaLabel: `Archive "${mail.subject}"`, onclick: () => move(mail, 'Archive'), innerHTML: '<svg viewBox="0 0 24 24"><path d="M3 4h18v5H3zm2 5v11h14V9m-9 4h4"/></svg>' })));
+    row.style.top = `${(first + n) * HIGH}px`;
+    return row;
+  }));
+}
+function draw() {
+  const words = $('search').value.toLowerCase().split(/\s+/).filter(Boolean);
+  rows = mails.filter(mail => words.length ? words.every(word => `${mail.from} ${mail.subject} ${mail.text}`.toLowerCase().includes(word)) : mail.folder === folder);
+  $('folders').replaceChildren(...FOLDERS.map(name => make('button', { ariaCurrent: name === folder && !words.length ? 'true' : null, onclick: () => { folder = name; $('search').value = ''; $('list').scrollTop = 0; draw(); } },
+    name, make('span', { className: 'soft' }, mails.filter(mail => mail.folder === name).length))));
+  list();
+}
+async function change(mail, fields) {
+  Object.assign(mail, await api(`mails/${mail.id}`, 'PATCH', fields));
+  draw();
+}
+function read(mail) {
+  open = mail;
+  $('none').hidden = !!mail;
+  $('mail').hidden = !mail;
+  $('editor').hidden = true;
+  if (!mail) return draw();
+  $('subject').textContent = mail.subject;
+  $('from').textContent = `From ${mail.from}, ${day(mail.day)}, in ${mail.folder}`;
+  $('text').textContent = mail.text;
+  $('answer').textContent = '';
+  $('answer').ariaLabel = `Answer to ${mail.from}`;
+  mail.new ? change(mail, { new: false }) : draw();
+}
+async function move(mail, to) {
+  await change(mail, { folder: to });
+  if (mail === open) read();
+  note(`Moved to ${to}`);
+}
+function toggle(show) {
+  menu.hidden = !show;
+  $('move').ariaExpanded = String(show);
+}
+menu.append(...FOLDERS.slice(1, -1).map(name => make('li', { role: 'menuitem', tabIndex: -1, onclick: () => { toggle(false); move(open, name); }, onkeydown: event => { if (event.key === 'Enter') event.target.click(); } }, name)));
+$('move').addEventListener('click', () => { toggle(menu.hidden); if (!menu.hidden) menu.firstChild.focus(); });
+menu.addEventListener('keydown', event => {
+  const next = { ArrowDown: event.target.nextSibling ?? menu.firstChild, ArrowUp: event.target.previousSibling ?? menu.lastChild }[event.key];
+  if (next) { event.preventDefault(); next.focus(); }
+  if (event.key === 'Escape') { toggle(false); $('move').focus(); }
+});
+document.addEventListener('mousedown', event => { if (!event.target.closest('.menu')) toggle(false); });
+$('trash').addEventListener('click', () => move(open, 'Trash'));
+$('reply').addEventListener('click', () => { $('editor').hidden = false; $('answer').focus(); });
+$('discard').addEventListener('click', () => { $('answer').textContent = ''; $('editor').hidden = true; });
+$('send').addEventListener('click', async () => {
+  const text = $('answer').innerText.trim(), mail = open;
+  if (!text) return $('answer').focus();
+  $('editor').hidden = true;
+  await api('sent', 'POST', { answers: mail.id, text });
+  $('answer').textContent = '';
+  note(`Your answer to ${mail.from} is sent`);
+});
+$('search').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(() => { $('list').scrollTop = 0; draw(); }, 300); });
+$('list').addEventListener('scroll', list);
+addEventListener('resize', list);
+draw();
+</script>
+</html>

@@ -1,0 +1,12 @@
+name = "agent-browser"
+version = "0.45.1"
+licence = "Apache-2.0"
+home = "https://github.com/vercel-labs/agent-browser"
+kinds = ["web"]
+window = false
+mode = "command-line tool with its own guide (agent-browser skills get core), as its README says for agents. Its browser has no window, which is its default"
+install = ["npm install -g --allow-scripts=agent-browser agent-browser@0.45.1", "agent-browser install"]
+program = "agent-browser"
+command = ['%APPDATA%\npm\node_modules\agent-browser\bin\agent-browser-win32-x64.exe']
+skill_commands = [["agent-browser", "skills", "get", "core"]]
+fresh = { '%USERPROFILE%\.agent-browser' = ["browsers"] }

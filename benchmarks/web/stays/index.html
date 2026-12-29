@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Places to stay</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<style>
+  #search { display: grid; grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr)); gap: 1rem; align-items: end; }
+  #go { justify-content: center; }
+  .field { position: relative; }
+  .field > button { width: 100%; justify-content: space-between; font-weight: 400; }
+  .pop { position: absolute; z-index: 2; top: calc(100% + .5rem); left: 0; padding: 1rem; background: var(--card); border: 1px solid var(--line); border-radius: .75rem; box-shadow: 0 .75rem 2rem #0003; }
+  .months { display: flex; gap: 1.5rem; align-items: start; }
+  .months th, .months td { padding: 0; text-align: center; border: 0; }
+  .months button { width: 2.4rem; height: 2.4rem; padding: 0; justify-content: center; font-weight: 400; border-color: transparent; }
+  .months button.in { background: var(--tint); }
+  .months button[aria-pressed=true] { color: #fff; background: var(--main); }
+  .step { display: flex; gap: .75rem; align-items: center; width: 15rem; margin-bottom: .75rem; }
+  .step span { flex: 1; }
+  .step button { width: 2.4rem; height: 2.4rem; padding: 0; justify-content: center; }
+  article { display: flex; gap: 1rem; justify-content: space-between; }
+  article h3, article p { margin: 0; }
+  .rating { padding: .1rem .45rem; color: #fff; background: var(--good); border-radius: .35rem; }
+  .price { text-align: right; }
+  #sort { width: auto; }
+</style>
+<header class="top"><b>Places to stay</b></header>
+<main>
+  <h1>Where do you want to go?</h1>
+  <section class="card" id="search">
+    <div><label for="city">City</label><select id="city"><option value="">Choose a city</option></select></div>
+    <div class="field"><b id="dates-label">Dates</b><button id="dates" aria-labelledby="dates-label dates" aria-expanded="false" aria-haspopup="dialog">Choose your dates</button>
+      <div class="pop" role="dialog" aria-label="Choose your dates" hidden>
+        <div class="row" style="justify-content: space-between">
+          <button class="icon" id="back" aria-label="Previous month"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+          <button class="icon" id="on" aria-label="Next month"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+        </div>
+        <div class="months"></div>
+      </div>
+    </div>
+    <div class="field"><b id="guests-label">Guests</b><button id="guests" aria-labelledby="guests-label guests" aria-expanded="false" aria-haspopup="dialog"></button>
+      <div class="pop" role="dialog" aria-label="Guests" hidden></div>
+    </div>
+    <button class="main" id="go">Search</button>
+  </section>
+  <section id="results" hidden>
+    <div class="row" style="margin-bottom: 1rem">
+      <h2 id="count" style="flex: 1; margin: 0" role="status"></h2>
+      <label class="choice"><input type="checkbox" id="breakfast"><i></i>Breakfast included</label>
+      <select id="sort" aria-label="Sort by"><option value="">Our picks first<option value="price">Lowest price first<option value="rating">Best rating first</select>
+    </div>
+    <div id="list"></div>
+    <button id="more">Show more places</button>
+  </section>
+</main>
+<script type="module">
+import { api, make } from '/site.js';
+const $ = id => document.getElementById(id), MONTHS = 'January February March April May June July August September October November December'.split(' ');
+const iso = (month, day) => new Date(Date.UTC(2027, month, day)).toISOString().slice(0, 10), short = date => `${+date.slice(8)} ${MONTHS[date.slice(5, 7) - 1].slice(0, 3)}`;
+const trip = { from: '', to: '', adults: 2, children: 0 };
+let month = 0, found = [], shown = 5;
+
+$('city').append(...[...new Set((await api('stays')).map(stay => stay.city))].sort().map(name => make('option', {}, name)));
+
+// Only one box is open at a time. A click beside it or Escape closes it.
+const boxes = [$('dates'), $('guests')];
+function toggle(button, open) {
+  for (const other of boxes) {
+    other.ariaExpanded = String(other === button && open);
+    other.nextElementSibling.hidden = !(other === button && open);
+  }
+}
+for (const button of boxes) button.addEventListener('click', () => toggle(button, button.nextElementSibling.hidden));
+document.addEventListener('mousedown', event => { if (!event.target.closest('.field')) toggle(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape') toggle(); });
+
+function calendar() {
+  document.querySelector('.months').replaceChildren(...[month, month + 1].map(at => {
+    const first = (new Date(Date.UTC(2027, at, 1)).getUTCDay() + 6) % 7, days = new Date(Date.UTC(2027, at + 1, 0)).getUTCDate(), body = make('tbody');
+    for (let day = 1 - first; day <= days; day += 7) body.append(make('tr', {}, ...Array.from({ length: 7 }, (_, n) => {
+      const number = day + n, date = iso(at, number);
+      if (number < 1 || number > days) return make('td');
+      return make('td', {}, make('button', { ariaLabel: `${number} ${MONTHS[at]} 2027`, ariaPressed: String(date === trip.from || date === trip.to), className: trip.from < date && date < trip.to ? 'in' : '', onclick: () => pick(date) }, number));
+    })));
+    return make('table', {}, make('caption', {}, make('b', {}, `${MONTHS[at]} 2027`)), make('thead', {}, make('tr', {}, ...['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'].map(name => make('th', { scope: 'col' }, name)))), body);
+  }));
+  $('back').disabled = month === 0;
+  $('on').disabled = month === 10;
+}
+function pick(date) {
+  if (trip.from && !trip.to && date > trip.from) trip.to = date;
+  else Object.assign(trip, { from: date, to: '' });
+  $('dates').textContent = trip.to ? `${short(trip.from)} - ${short(trip.to)}` : `${short(trip.from)} - ...`;
+  calendar();
+  if (trip.to) toggle();
+}
+$('back').addEventListener('click', () => { month -= 1; calendar(); });
+$('on').addEventListener('click', () => { month += 1; calendar(); });
+
+function guests() {
+  const step = (name, least, most) => make('div', { className: 'step' }, make('span', {}, name[0].toUpperCase() + name.slice(1)),
+    make('button', { ariaLabel: `Fewer ${name}`, disabled: trip[name] === least, onclick: () => { trip[name] -= 1; guests(); } }, '-'), make('b', {}, trip[name]),
+    make('button', { ariaLabel: `More ${name}`, disabled: trip[name] === most, onclick: () => { trip[name] += 1; guests(); } }, '+'));
+  $('guests').nextElementSibling.replaceChildren(step('adults', 1, 8), step('children', 0, 6), make('button', { onclick: () => toggle() }, 'Done'));
+  $('guests').textContent = `${trip.adults} adults, ${trip.children} children`;
+}
+
+function draw() {
+  const sort = $('sort').value, nights = (new Date(trip.to) - new Date(trip.from)) / 864e5;
+  const list = found.filter(stay => stay.breakfast || !$('breakfast').checked);
+  if (sort) list.sort((a, b) => sort === 'price' ? a.price - b.price : b.rating - a.rating);
+  $('count').textContent = `${list.length} places in ${$('city').value}`;
+  $('list').replaceChildren(...list.slice(0, shown).map(stay => make('article', { className: 'card' },
+    make('div', {}, make('h3', {}, stay.name), make('p', { className: 'soft' }, `${stay.area}, ${stay.city}`), make('p', {}, stay.breakfast ? 'Breakfast included' : 'Without breakfast', stay.cancel ? ', free cancellation' : ''),
+      make('p', {}, make('b', { className: 'rating' }, stay.rating.toFixed(1)), make('span', { className: 'soft' }, ` ${stay.reviews} reviews`))),
+    make('div', { className: 'price' }, make('p', {}, make('b', {}, `${stay.price} €`), ' a night'), make('p', { className: 'soft' }, `${stay.price * nights} € for ${nights} nights`), make('p', {}, make('a', {
+      className: 'button', target: '_blank', ariaLabel: `See the rooms of ${stay.name}`, href: `/stays/room.html?${new URLSearchParams({ stay: stay.id, ...trip })}` }, 'See the rooms'))))));
+  $('more').hidden = list.length <= shown;
+}
+$('go').addEventListener('click', async () => {
+  if (!$('city').value) return $('city').focus();
+  if (!trip.to) return toggle($('dates'), true);
+  toggle();
+  $('results').hidden = false;
+  $('count').textContent = 'Searching...';
+  $('list').replaceChildren();
+  found = (await api('stays?wait=900')).filter(stay => stay.city === $('city').value);
+  shown = 5;
+  draw();
+});
+$('more').addEventListener('click', () => { shown += 5; draw(); });
+$('sort').addEventListener('change', draw);
+$('breakfast').addEventListener('change', draw);
+calendar();
+guests();
+</script>
+</html>

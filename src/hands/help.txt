@@ -1,0 +1,33 @@
+Uses the REAL screen, mouse and keyboard, for apps in which nothing else works. The user cannot use the PC meanwhile, so ask them first.
+It works only when they have allowed it with a file that they make themselves, and it stops when they touch the mouse, a key or the screen.
+  offhandy hands --app "Example Player" --look
+  offhandy hands --click "640,200" --type "Ada Lovelace" --key enter --look
+  offhandy hands --done
+
+STEPS run in order. PLACE is "X,Y" in the last picture, or the name of a control in the window in front.
+  --app NAME           brings the window or the program with this name to the front, and starts it from the Start menu when it has none.
+                       A word from a title is not enough: give the whole title, or the name of the program.
+                       When only a window of another program comes, the step fails after 5 s and names it.
+  --look [N]           a picture of the screen with the front window, or of screen N. Open the file to see it.
+  --list [TEXT]        the controls of the front window that have the text in their name or value, with their places
+  --click PLACE        --double, --right and --move (only the mouse goes there) work in the same way
+  --drag FROM TO       both are a PLACE
+  --scroll PLACE 5     turns the wheel by 5 notches there, down, or up with -5
+  --type TEXT          types into the field that has the keyboard, any letters and line breaks, and checks that the field shows them.
+                       A line break at the end is sent last, after that check. Notepad takes only 30 letters in a second,
+                       a page of a browser about 60.
+  --key "ctrl+a delete"  one shortcut or key after the other
+  --wait "A|B|!C" 10   until a control of the front window or the title of a window shows one of the texts, at most 10 s (default 60,
+                       never more than 120). A text after ! stops the run, also when it stood there before the step.
+                       A text that the app draws itself is not found, and no title of a window for the user only, such as a terminal: --look.
+  --done               the job is finished: the user gets the mouse, the keyboard and their front window back. The same happens after
+                       45 s without a call.
+
+At the end of a run the output names new and closed windows, the front window, and the part of the picture that has changed. A click at a
+place is refused when another window or other content is there now than in the picture: --look again.
+In a field for a password or on a page for signing in it types nothing and presses no key except tab and esc.
+Refused, as far as Offhandy knows the program (no list is complete, and it does not know a password manager in a browser): password managers
+(also a picture that shows one, and one of the Task View while one is open), terminals, programs for a
+console such as Python, editors with a terminal, the box "Run", the lock screen, questions of Windows for more rights, and the window in
+which Claude itself or another AI agent runs. The address bar of File Explorer takes only the whole path of a folder, and that of Chrome,
+Edge or Brave only a whole address with https:// or http://.

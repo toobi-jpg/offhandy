@@ -1,0 +1,78 @@
+name: release
+
+# A tag like v0.1.0 makes a draft of the release. A person checks and publishes it: see docs/releasing.md.
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0 # the next step needs the main branch and the history
+      - name: The tagged commit has to be on the main branch
+        run: |
+          git merge-base --is-ancestor HEAD origin/main
+          if ($LASTEXITCODE) { throw "This commit is not on the main branch" }
+      - name: The tag and the address of the repository have to fit the plugin
+        env:
+          TAG: ${{ github.ref_name }}
+          REPOSITORY: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          $plugin = Get-Content .claude-plugin/plugin.json -Raw | ConvertFrom-Json
+          if ($env:TAG -ne "v$($plugin.version)") { throw "The tag is $env:TAG, the plugin says $($plugin.version)" }
+          if ($env:REPOSITORY -ne $plugin.repository) { throw "This is $env:REPOSITORY, the plugin says $($plugin.repository)" }
+      - run: cargo test --locked
+      - run: ./scripts/package.ps1
+      - run: ./scripts/test_install.ps1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release
+          path: |
+            target/package/*.zip
+            target/package/SHA256SUMS
+            target/package/marketplace.json
+          if-no-files-found: error
+
+  publish:
+    name: Sign and draft
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: release
+    permissions:
+      contents: write # makes the release
+      id-token: write # signs where and from what the zip was built
+      attestations: write # stores that signature
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+          path: release
+      # GitHub gives this record only to public repositories (and to Enterprise).
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        if: ${{ !github.event.repository.private }}
+        with:
+          subject-path: release/*.zip
+      - name: Without a record
+        if: github.event.repository.private
+        run: echo "::warning::This repository is private, so there is no signed record of the build"
+      - name: Draft the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: gh release create "$TAG" release/* --draft --verify-tag --generate-notes --title "Offhandy $TAG"

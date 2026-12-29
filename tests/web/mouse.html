@@ -1,0 +1,32 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test mouse page</title><style>body{font:15px sans-serif}.box{width:200px;height:40px;margin:8px 0;background:#acf}#menu{position:absolute;background:#eee;padding:8px}</style></head><body>
+<!-- Right clicks and double clicks. st() reports to /log, in order (n). -->
+<div class="box" id="cut">Report</div>
+<div class="box" id="early">Early</div>
+<div class="box" id="shy">Shy</div>
+<div class="box" id="deaf">Deaf</div>
+<div class="box" id="loud">Loud</div>
+<div class="box" id="plain">Plain</div>
+<button id="twice">Order</button>
+<canvas id="map" width="200" height="60" style="background:#cfc"></canvas>
+<div id="news" role="region" aria-label="News" tabindex="0" style="position:absolute;left:400px;top:0;width:200px;height:100px;overflow:auto"></div>
+<div id="menu" role="menu" hidden><div role="menuitem" tabindex="-1">Copy the report</div><div role="menuitem" tabindex="-1">Delete the report</div></div>
+<script>
+const P=new URLSearchParams(location.search); let N=0;
+function st(k,v){ fetch('/log',{method:'POST',keepalive:true,body:JSON.stringify({n:N++,k,v,c:P.get('case')||'',t:Math.round(performance.now())})}); }
+const on=(id,type,f)=>document.getElementById(id).addEventListener(type,f), menu=document.getElementById('menu');
+const open=e=>{ menu.hidden=false; menu.style.left=e.pageX+'px'; menu.style.top=e.pageY+'px'; };
+// a library that opens nothing when somebody else has taken the event already
+on('cut','contextmenu',e=>{ st('untouched',!e.defaultPrevented); if(e.defaultPrevented) return; e.preventDefault(); st('right',e.button); open(e); });
+on('early','contextmenu',e=>{ e.preventDefault(); e.stopImmediatePropagation(); st('right','early'); open(e); });
+on('shy','contextmenu',e=>{ e.stopPropagation(); st('shy',e.defaultPrevented); });
+on('deaf','contextmenu',e=>{ e.stopImmediatePropagation(); st('deaf',e.defaultPrevented); });
+on('loud','contextmenu',e=>{ st('loud',e.defaultPrevented); e.target.textContent='Loud now'; });
+for(const entry of menu.children) entry.onclick=()=>{ st('chosen',entry.textContent); menu.hidden=true; };
+// a list that brings 20 more entries when its end has come in sight, up to 100
+const more=()=>{ for(let i=0;i<20;i++){ const n=news.childElementCount+1, b=document.createElement('button'); b.textContent='Open entry '+n; b.style.cssText='display:block;height:40px'; b.onclick=()=>st('entry',n); news.append(b); } if(news.childElementCount<100) eye.observe(news.lastChild); };
+const eye=new IntersectionObserver(seen=>{ if(seen.some(e=>e.isIntersecting)){ eye.disconnect(); setTimeout(more,500); } }); more();
+let clicks=0; on('twice','click',e=>{ st('clicks',++clicks); }); on('twice','dblclick',e=>{ st('double',e.detail); });
+on('map','dblclick',e=>{ st('map',[e.offsetX,e.offsetY].map(Math.round)+''); });
+document.getElementById('map').getContext('2d').fillRect(20,20,10,10);
+st('load',1);
+</script></body></html>

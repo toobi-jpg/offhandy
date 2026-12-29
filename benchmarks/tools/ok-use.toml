@@ -1,0 +1,11 @@
+name = "ok-use"
+version = "1.4.0"
+licence = "Apache-2.0"
+home = "https://github.com/ok-oldking/ok-use"
+kinds = ["desktop"]
+mode = "MCP server, as its setup adds it to Claude Code, with the rights of the user, which is its default. Administrator rights are only a choice there. Its shell is off, also inside of its tool for several steps, because no tool may go around the windows. For the same reason it runs without its skill, which teaches the agent to write Python scripts, and does no website tasks: its way for websites is a script too"
+install = ["python -m pip install uv==0.10.4", "python -m uv tool install --python 3.12 ok-use==1.4.0"]
+server = "ok-use"
+start = ["cmd", "/c", '%APPDATA%\uv\tools\ok-use\Scripts\python.exe', 'C:\lab\bench\tools\no_shell.py']
+without = ["run_command"]
+fresh = { '%APPDATA%\ok-use' = [], '%LOCALAPPDATA%\ok-use' = [] }

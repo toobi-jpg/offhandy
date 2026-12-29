@@ -1,0 +1,39 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test slow page</title><style>body{font:15px sans-serif;margin:0;padding:0 16px 40px}label{display:block;padding:4px 0}</style></head><body>
+<!-- A big form that draws all of itself again for each input event, as forms made with React do: &ms=60 is how long that takes. st() reports to /log, in order (n). -->
+<div id="fields"></div>
+<label>Long text <textarea id="long"></textarea></label>
+<label>Phone <input id="phone"></label> <label>Bracket phone <input id="bracket"></label> <label>Key phone <input id="keyphone"></label> <label>Loses the sign <input id="unsigned"></label>
+<label>Search city <input id="city" role="combobox" aria-expanded="false" autocomplete="off"></label><div id="cities" role="listbox" aria-label="Cities"></div>
+<label>Search word <input id="word"></label> <label>Tags <input id="tags"></label> <label>Space tags <input id="spacetags"></label> <label>Capitals <input id="capitals"></label> <label>One by one <input id="single"></label> <label>Gives up <input id="leaves"></label>
+<button id="send">Send slow form</button>
+<h2 id="hint">* Required fields</h2><div id="apply"></div><div id="answer"></div>
+<script>
+let N=0; const P=new URLSearchParams(location.search), ms=+(P.get('ms')??60), $=id=>document.getElementById(id), told={keys:0,inputs:0,lost:0};
+function st(k,v){ fetch('/log',{method:'POST',keepalive:true,body:JSON.stringify({n:N++,k,v,c:P.get('case')||'',t:Math.round(performance.now())})}); }
+const work=()=>{ const end=performance.now()+ms; while(performance.now()<end); };
+fields.innerHTML=['First','Second','Third','Fourth','Fifth','Sixth'].map(n=>`<label>${n} answer <input name="${n}"></label>`).join('');
+addEventListener('keydown',e=>{ if(e.isTrusted) told.keys++; else told.lost++; },true);
+addEventListener('input',e=>{ if(!(e.isTrusted&&e instanceof InputEvent&&e.inputType)) told.lost++; told.inputs++; work(); });
+
+// groups of two digits, brackets around the first three, and a mask that knows only the keys
+const digits=s=>s.replace(/\D/g,'');
+phone.oninput=()=>phone.value=digits(phone.value).replace(/^(\d\d)(\d{0,3})(\d{0,2})(\d{0,2}).*/,(_,...g)=>g.slice(0,4).filter(Boolean).join('\u00a0'));
+bracket.oninput=()=>bracket.value=digits(bracket.value).replace(/^(\d{3})(\d{1,3})(\d*)/,(_,a,b,c)=>`(${a}) ${b}`+(c&&'-'+c));
+keyphone.onkeydown=e=>{ if(e.key.length>1||e.ctrlKey) return; e.preventDefault(); if(/\d/.test(e.key)){ keyphone.value+=(keyphone.value.length%4===3?'-':'')+e.key; work(); } };
+$('unsigned').oninput=()=>$('unsigned').value=$('unsigned').value.replace('-','');
+// a search list that opens with the first letter, one that listens to the end of a key, fields that make a tag of what stands before a comma or a space
+const all=['Stockport','Stock Hill','Stockton'], seen=[];
+city.oninput=()=>{ seen.push(city.value); const hits=city.value?all.filter(c=>c.toLowerCase().startsWith(city.value.toLowerCase())):[]; city.setAttribute('aria-expanded',!!hits.length);
+  cities.replaceChildren(...hits.map(c=>{ const d=document.createElement('div'); d.setAttribute('role','option'); d.textContent=c; d.onclick=()=>{ city.value=c; cities.replaceChildren(); city.setAttribute('aria-expanded',false); st('city',[c,seen.join()]); }; return d; })); };
+word.onkeyup=()=>st('word',word.value);
+const tagger=(field,key,name)=>{ const list=[]; field.onkeydown=e=>{ if(e.key===key){ e.preventDefault(); list.push(field.value.trim()); field.value=''; st(name,list.join('+')); } }; };
+tagger(tags,',','tags'); tagger(spacetags,' ','spacetags');
+capitals.oninput=()=>capitals.value=capitals.value.toUpperCase();
+single.oninput=e=>{ if((e.data??'').length>1) single.value=single.value.replace(e.data,''); }; // takes only what a key types
+$('leaves').oninput=e=>{ if((e.data??'').length>1){ $('leaves').blur(); onkeydown=e=>st('shortcut',e.key); } }; // gives the focus away after a whole word
+// a button whose answer comes later: &answer= is that text. &wait= is when the heading above it and the button come.
+const show=()=>{ hint.hidden=false; apply.innerHTML='<button>Submit order</button>'; apply.onclick=()=>setTimeout(()=>{ for(const t of P.getAll('answer')) answer.append(Object.assign(document.createElement('p'),{textContent:t})); },400); };
+if(P.get('wait')){ hint.hidden=true; setTimeout(show,+P.get('wait')); } else show();
+$('send').onclick=()=>st('sent',{...told,...Object.fromEntries([...document.querySelectorAll('input,textarea')].filter(i=>i.value).map(i=>[i.name||i.id,i.value]))});
+st('load',location.search);
+</script></body></html>

@@ -1,0 +1,10 @@
+name = "Chrome DevTools MCP"
+version = "1.17.0"
+licence = "BSD-3-Clause"
+home = "https://github.com/ChromeDevTools/chrome-devtools-mcp"
+kinds = ["web"]
+mode = "MCP server, as its README says. --isolated: each run gets a fresh browser profile. Usage statistics are off"
+install = ["npm install -g chrome-devtools-mcp@1.17.0"]
+server = "chrome-devtools"
+start = ["cmd", "/c", "chrome-devtools-mcp", "--isolated", "--no-usage-statistics"]
+env = { CHROME_DEVTOOLS_MCP_NO_UPDATE_CHECKS = "1" }

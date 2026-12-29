@@ -1,0 +1,9 @@
+name = "Playwright MCP"
+version = "0.0.88"
+licence = "Apache-2.0"
+home = "https://github.com/microsoft/playwright-mcp"
+kinds = ["web"]
+mode = "MCP server, as its README says for Claude Code. --isolated: each run gets a fresh browser profile"
+install = ["npm install -g @playwright/mcp@0.0.88"]
+server = "playwright"
+start = ["cmd", "/c", "playwright-mcp", "--isolated"]

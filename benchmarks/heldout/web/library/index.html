@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Town library</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<style>
+  :root { --main: #7a2e3a; --tint: #f7ecee; --ground: #faf7f2; }
+  button.main:hover { background: #5c212b; }
+  h1, h2, .top b { font-family: Georgia, serif; }
+  .top nav { display: flex; gap: 1.5rem; margin-left: auto; }
+  form.row { flex-wrap: nowrap; margin: 1rem 0 1.5rem; }
+  ul { margin: 0; padding: 0; list-style: none; }
+  li { padding: .9rem 0; border-bottom: 1px solid var(--line); }
+  li:last-child { border: 0; }
+  li a { font-size: 1.1rem; font-weight: 600; }
+  fieldset { margin-bottom: 1.25rem; }
+  fieldset .choice { display: flex; margin: .5rem 0; }
+  #branch { width: 18rem; }
+  td:last-child { text-align: right; }
+</style>
+<header class="top"><b>Town library</b><nav><a href="#/">Catalogue</a><a href="#/account">My account</a></nav></header>
+<main></main>
+<script type="module">
+import { api, make, note } from '/site.js';
+const main = document.querySelector('main');
+const [books, branches, loans, reservations] = await Promise.all(['books', 'branches', 'loans', 'reservations'].map(name => api(name)));
+const day = date => new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const later = date => new Date(Date.parse(date) + 21 * 864e5).toISOString().slice(0, 10);
+
+function catalogue(text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean), found = books.filter(book => words.every(word => `${book.title} ${book.author}`.toLowerCase().includes(word)));
+  const field = make('input', { type: 'search', value: text, ariaLabel: 'Title or author', placeholder: 'Title or author' }), form = make('form', { className: 'row' }, field, make('button', { className: 'main' }, 'Search'));
+  form.addEventListener('submit', event => { event.preventDefault(); location.hash = '#/search/' + encodeURIComponent(field.value.trim()); });
+  main.replaceChildren(make('h1', {}, 'Catalogue'), form, make('p', { className: 'soft', role: 'status' }, text ? `${found.length} ${found.length === 1 ? "book" : "books"} for "${text}"` : `All ${found.length} books`),
+    make('section', { className: 'card' }, found.length ? make('ul', {}, ...found.map(book => make('li', {}, make('a', { href: `#/book/${book.id}` }, book.title), make('div', {}, `by ${book.author}`),
+      make('div', { className: 'soft' }, `${book.year}. ${book.formats.map(one => one.name).join(', ')}`)))) : 'We have no such book.'));
+}
+
+function details(book) {
+  const fault = make('span', { className: 'error', role: 'alert' }), form = make('form', { noValidate: true },
+    make('fieldset', {}, make('legend', {}, 'Edition'), ...book.formats.map(one => make('label', { className: 'choice' }, make('input', { type: 'radio', name: 'format', value: one.name }), make('i'),
+      make('span', {}, one.name, make('span', { className: 'soft' }, one.free ? ', available' : ', on loan now'))))),
+    make('label', { htmlFor: 'branch' }, 'Pick up at'), make('div', {}, make('select', { id: 'branch', name: 'branch' }, make('option', { value: '' }, 'Choose a branch'), ...branches.map(one => make('option', {}, one.name)))),
+    fault, make('button', { className: 'main' }, 'Reserve'));
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    const { format, branch } = Object.fromEntries(new FormData(form)), button = form.querySelector('button');
+    if (!format || !branch) return fault.textContent = format ? 'Please choose a branch.' : 'Please choose an edition.';
+    button.disabled = true;
+    try {
+      reservations.push(await api('reservations', 'POST', { book: book.id, format, branch }));
+      form.replaceWith(make('p', { role: 'status' }, make('b', {}, 'Reserved. '), `We tell you when the ${format} edition is ready at the branch ${branch}. `, make('a', { href: '#/account' }, 'See my reservations')));
+    } catch (error) { fault.textContent = error.message; button.disabled = false; }
+  });
+  main.replaceChildren(make('p', {}, make('a', { href: '#/' }, 'Back to the catalogue')), make('h1', {}, book.title), make('p', {}, `by ${book.author}`), make('p', { className: 'soft' }, `Published in ${book.year}, ${book.pages} pages`),
+    make('section', { className: 'card' }, make('h2', {}, 'Reserve this book'), form));
+}
+
+function account() {
+  const table = (heads, rows) => make('table', {}, make('thead', {}, make('tr', {}, ...heads.map(head => make('th', {}, head)))), make('tbody', {}, ...rows));
+  const title = book => make('td', {}, make('b', {}, book.title), make('div', { className: 'soft' }, book.author));
+  const act = (button, change) => button.addEventListener('click', async () => {
+    button.disabled = true;
+    try { await change(); account(); } catch (error) { button.disabled = false; note(error.message); }
+  });
+  const lent = loans.map(loan => {
+    const button = make('button', { ariaLabel: `Renew ${loan.title}` }, 'Renew');
+    act(button, async () => { Object.assign(loan, await api(`loans/${loan.id}`, 'PATCH', { due: later(loan.due), renewed: loan.renewed + 1 })); note(`"${loan.title}" is renewed until ${day(loan.due)}`); });
+    return make('tr', {}, title(loan), make('td', {}, day(loan.due)), make('td', {}, loan.renewed ? 'Renewed' : loan.asked ? make('span', { className: 'soft' }, 'Another reader waits for it') : button));
+  });
+  const kept = reservations.filter(one => !one.cancelled).map(one => {
+    const book = books.find(book => book.id === one.book), button = make('button', { ariaLabel: `Cancel the reservation of ${book.title}` }, 'Cancel');
+    act(button, async () => Object.assign(one, await api(`reservations/${one.id}`, 'PATCH', { cancelled: true })));
+    return make('tr', {}, title(book), make('td', {}, one.format), make('td', {}, one.branch), make('td', {}, button));
+  });
+  main.replaceChildren(make('h1', {}, 'My account'), make('section', { className: 'card' }, make('h2', {}, 'My loans'), table(['Book', 'Bring back by', ''], lent)),
+    make('section', { className: 'card' }, make('h2', {}, 'My reservations'), kept.length ? table(['Book', 'Edition', 'Pick up at', ''], kept) : 'You have no reservations.'));
+}
+
+function show() {
+  const [, kind = '', text = ''] = location.hash.split('/').map(decodeURIComponent);
+  const book = kind === 'book' && books.find(book => String(book.id) === text);
+  if (kind === 'account') account(); else if (book) details(book); else catalogue(kind === 'search' ? text : '');
+  scrollTo(0, 0);
+}
+addEventListener('hashchange', show);
+show();
+</script>
+</html>

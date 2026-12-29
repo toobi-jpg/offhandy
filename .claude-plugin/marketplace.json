@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "offhandy",
+  "description": "Offhandy: Claude works in websites and Windows apps while you keep the mouse and the keyboard.",
+  "owner": { "name": "the Offhandy authors" },
+  "plugins": [
+    {
+      "name": "offhandy",
+      "displayName": "Offhandy",
+      "description": "Your agent works in websites and Windows apps in the background, while you go on working with your own mouse and keyboard.",
+      "category": "automation",
+      "source": {
+        "source": "archive",
+        "url": "https://github.com/toobi-jpg/offhandy/releases/download/v0.1.0/offhandy-0.1.0-windows-x64.zip",
+        "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+      }
+    }
+  ]
+}

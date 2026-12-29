@@ -1,0 +1,11 @@
+name = "Windows-MCP"
+version = "0.9.1"
+licence = "MIT"
+home = "https://github.com/CursorTouch/Windows-MCP"
+kinds = ["desktop"]
+mode = "MCP server, as its README says for Claude Code. Telemetry is off. Its question to the user before it takes the mouse is off, because nobody is there to answer. It is on in the runs with a user who types. Its own shell, file and registry tools are off, because no tool may go around the windows"
+install = ["python -m pip install uv==0.10.4", "python -m uv tool install --python 3.14 windows-mcp==0.9.1", "New-Item -Force C:\\lab\\windows-mcp.toml -Value \"[control]`nconsent_countdown_seconds = 0`n\""]
+server = "windows-mcp"
+start = ["cmd", "/c", '%USERPROFILE%\.local\bin\windows-mcp.exe', "serve", "--config", 'C:\lab\windows-mcp.toml']
+typing_start = ["cmd", "/c", '%USERPROFILE%\.local\bin\windows-mcp.exe', "serve"]
+env = { ANONYMIZED_TELEMETRY = "false", WINDOWS_MCP_EXCLUDE_TOOLS = "PowerShell,FileSystem,Registry" }

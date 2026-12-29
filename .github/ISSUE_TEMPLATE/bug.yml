@@ -1,0 +1,35 @@
+name: Something does not work
+description: Offhandy did something wrong, was slow, or failed without a good reason.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please leave out names, addresses, passwords and the content of private pages. Report a security problem in private (Security > Report a vulnerability).
+  - type: textarea
+    id: command
+    attributes:
+      label: The command and its output
+      description: Replace private values, for example with "Ada" or example.com.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What should have happened?
+    validations:
+      required: true
+  - type: input
+    id: app
+    attributes:
+      label: App or website
+      description: The name and version of the app, or the kind of page. A link to a public page where it happens too helps the most.
+  - type: textarea
+    id: doctor
+    attributes:
+      label: What `offhandy doctor` prints
+      description: With the plugin, ask your agent to run it, because your own terminal does not know the command. It names your user folder. Replace your name there.
+      render: text
+    validations:
+      required: true

@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Shared documents</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<style>
+  td { height: 3.4rem; }
+  td:first-child { width: 50%; }
+  /* The buttons of a row are there for the pointer or the focus only, as in most lists of files. */
+  .tools { width: 6rem; text-align: right; white-space: nowrap; }
+  .tools button { visibility: hidden; }
+  tr:is(:hover, :focus-within) .tools button { visibility: visible; }
+  tbody tr:hover { background: var(--tint); }
+  form { display: flex; gap: .5rem; }
+</style>
+<header class="top"><b>Shared documents</b></header>
+<main>
+  <h1>Office</h1>
+  <p class="soft" id="count"></p>
+  <section class="card">
+    <table>
+      <thead><tr><th>Name</th><th>Changed</th><th>Owner</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </section>
+</main>
+<script type="module">
+import { api, make, note } from '/site.js';
+const documents = (await api('documents')).filter(one => !one.deleted), rows = document.getElementById('rows');
+const day = date => new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+const icon = path => { const box = make('span'); box.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg>`; return box.firstChild; };
+const tool = (name, path, onclick) => make('button', { className: 'icon', ariaLabel: name, title: name.split(' ')[0], onclick }, icon(path));
+
+function row(one) {
+  const name = make('td', {}, make('a', { href: '#' + one.id, onclick: event => event.preventDefault() }, one.name));
+  const line = make('tr', {}, name, make('td', {}, day(one.changed)), make('td', {}, one.owner), make('td', { className: 'tools' },
+    tool(`Rename ${one.name}`, 'M4 20h4L19 9l-4-4L4 16z', () => rename(one, name)), tool(`Delete ${one.name}`, 'M5 7h14M10 11v6m4-6v6M7 7l1 13h8l1-13M9 7V4h6v3', () => remove(one, line))));
+  return line;
+}
+
+function rename(one, cell) {
+  const field = make('input', { value: one.name, ariaLabel: 'New name', required: true });
+  const form = make('form', {}, field, make('button', { className: 'main' }, 'Save'), make('button', { type: 'button', onclick: () => cell.parentElement.replaceWith(row(one)) }, 'Cancel'));
+  form.addEventListener('submit', async event => {
+    event.preventDefault();
+    Object.assign(one, await api(`documents/${one.id}`, 'PATCH', { name: field.value.trim() }));
+    cell.parentElement.replaceWith(row(one));
+    note(`The new name is ${one.name}`);
+  });
+  cell.replaceChildren(form);
+  field.select();
+}
+
+async function remove(one, line) {
+  if (!confirm(`Delete "${one.name}"? This cannot be undone.`)) return;
+  await api(`documents/${one.id}`, 'PATCH', { deleted: true });
+  documents.splice(documents.indexOf(one), 1);
+  line.remove();
+  show();
+  note(`${one.name} is deleted`);
+}
+
+const show = () => document.getElementById('count').textContent = `${documents.length} documents`;
+rows.append(...documents.map(row));
+show();
+</script>
+</html>

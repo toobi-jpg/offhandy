@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Book a place</title>
+<link rel="icon" href="/icon.svg">
+<link rel="stylesheet" href="/site.css">
+<header class="top"><b>Places to stay</b></header>
+<main>
+  <h1 id="house"></h1>
+  <p class="soft" id="trip"></p>
+  <form id="form" class="card">
+    <h2>Who is coming?</h2>
+    <div class="grid">
+      <div><label for="name">Name</label><input id="name" name="name" autocomplete="name" required></div>
+      <div><label for="email">E-mail</label><input id="email" name="email" type="email" autocomplete="email" required></div>
+    </div>
+    <p></p>
+    <button class="main">Book now</button>
+  </form>
+  <section id="done" class="card" hidden><h2>Thank you, your booking is confirmed</h2><p>Your booking number is <b id="number"></b>.</p></section>
+</main>
+<script type="module">
+import { api } from '/site.js';
+const $ = id => document.getElementById(id), form = $('form'), asked = Object.fromEntries(new URLSearchParams(location.search));
+const stay = (await api('stays')).find(stay => stay.id === +asked.stay), day = date => new Date(date).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+$('house').textContent = `${stay.name}, ${stay.city}`;
+$('trip').textContent = `${day(asked.from)} to ${day(asked.to)}, ${asked.adults} adults, ${asked.children} children, ${stay.price} € a night`;
+
+form.addEventListener('submit', async event => {
+  event.preventDefault();
+  event.submitter.disabled = true;
+  const { id } = await api('reservations', 'POST', { stay: stay.id, from: asked.from, to: asked.to, adults: +asked.adults, children: +asked.children, name: form.elements.name.value.trim(), email: form.email.value.trim().toLowerCase() });
+  $('number').textContent = `S-${4000 + id}`;
+  form.hidden = true;
+  $('done').hidden = false;
+});
+</script>
+</html>

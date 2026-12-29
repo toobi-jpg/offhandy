@@ -1,0 +1,18 @@
+target/
+venv/
+__pycache__/
+# The runs of the benchmark, as benchmarks/README.md starts them, and its virtual machine with the token
+/*.jsonl
+/runs/
+/report/
+benchmarks/vm/secret/
+benchmarks/vm/clean/
+benchmarks/vm/storage*/
+benchmarks/vm/oem/token
+benchmarks/vm/oem/*.msi
+benchmarks/vm/oem/*.exe
+# Editors and agents
+.vs/
+.vscode/
+.idea/
+.claude/settings.local.json

@@ -1,0 +1,9 @@
+name = "Cua Driver"
+version = "0.86.0"
+licence = "MIT"
+home = "https://github.com/trycua/cua/tree/main/libs/cua-driver"
+kinds = ["desktop"]
+mode = "MCP server, as its README says for Claude Code. Telemetry is off, and it does not start with Windows, so that it cannot touch the runs of other tools"
+install = ["$env:CUA_DRIVER_RS_VERSION = '0.86.0'; $env:CUA_DRIVER_NO_CONNECT = '1'; & ([scriptblock]::Create((irm https://cua.ai/driver/install.ps1))) -NoAutoStart", "cua-driver telemetry disable"]
+server = "cua-driver"
+start = ["cmd", "/c", "cua-driver", "mcp"]

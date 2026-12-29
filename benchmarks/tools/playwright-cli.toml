@@ -1,0 +1,12 @@
+name = "Playwright CLI"
+version = "0.1.27"
+licence = "Apache-2.0"
+home = "https://github.com/microsoft/playwright-cli"
+kinds = ["web"]
+window = false
+mode = "command-line tool with its own skill (playwright-cli install --skills), as its README says for Claude Code. Its browser has no window, which is its default"
+install = ["npm install -g @playwright/cli@0.1.27"]
+program = "playwright-cli"
+command = ["node", '%APPDATA%\npm\node_modules\@playwright\cli\playwright-cli.js']
+skill_file = '%APPDATA%\npm\node_modules\@playwright\cli\skills\playwright-cli\SKILL.md'
+fresh = { '%LOCALAPPDATA%\ms-playwright\daemon' = [], '%LOCALAPPDATA%\ms-playwright\b' = [] }

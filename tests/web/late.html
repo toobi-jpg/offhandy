@@ -1,0 +1,6 @@
+<!doctype html><title>Late</title>
+<label>Area code <input id="code"></label> <label>Number <input></label>
+<script>
+addEventListener('keyup', e => { if (e.target === code && code.value.length === 3) setTimeout(() => code.focus(), 12); });
+fetch('/log', {method: 'POST', body: JSON.stringify({n: 0, k: 'load', v: 1, c: new URLSearchParams(location.search).get('case'), t: 0})});
+</script>

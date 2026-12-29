@@ -1,0 +1,11 @@
+name = "OpenSkydive"
+version = "0.1.60"
+licence = "MIT"
+home = "https://github.com/Mars-CRM-Agent/OpenSkydive"
+kinds = ["desktop"]
+mode = "MCP server on stdio beside its service (openskydive serve), as its README says. Without that service each call takes 3 seconds more. Its app does not start with Windows, so that it cannot touch the runs of other tools"
+install = ["iwr -UseBasicParsing https://github.com/Mars-CRM-Agent/OpenSkydive/releases/download/v0.1.60/OpenSkydive-Setup-0.1.60.exe -OutFile $env:TEMP\\openskydive.exe; Start-Process -Wait $env:TEMP\\openskydive.exe '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER'",
+           "Remove-ItemProperty HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run OpenSkydive -ErrorAction SilentlyContinue; exit 0"]
+server = "openskydive"
+start = ["python", 'C:\lab\bench\tools\beside.py', "18790", '%LOCALAPPDATA%\Programs\OpenSkydive\runtime\node.exe', '%LOCALAPPDATA%\Programs\OpenSkydive\service\bin\openskydive.js', "serve",
+         "--", '%LOCALAPPDATA%\Programs\OpenSkydive\runtime\node.exe', '%LOCALAPPDATA%\Programs\OpenSkydive\service\bin\openskydive.js', "mcp"]

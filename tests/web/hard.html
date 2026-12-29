@@ -1,0 +1,120 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Test hard page</title><style>
+body{font:15px sans-serif;margin:0;padding:0 16px 40px}
+header{position:sticky;top:0;height:90px;background:#234;color:#fff;z-index:5;margin:0 -16px;padding:0 16px}
+section{border-top:1px solid #ccc;padding:8px 0;position:relative}h2{font-size:15px;margin:0 0 6px}
+.st{color:#060}.pop{border:1px solid #888;background:#fff;max-height:150px;overflow:auto;width:240px}
+.pop>div{padding:4px}.mark{background:#cde}
+#ed{white-space:pre-wrap;border:1px solid #888;min-height:50px;width:500px}
+#vl{height:150px;width:300px;overflow:auto;border:1px solid #888;position:relative}#vl .in{position:relative}#vl button{position:absolute;left:4px;height:26px}
+#ov{position:fixed;inset:0;background:#0008;z-index:9;display:flex;align-items:center;justify-content:center}#ov>div{background:#fff;padding:20px}
+.row span{margin-right:8px}
+</style></head><body>
+<header id="hd"><b>Sticky header</b></header>
+<div id="app"></div>
+<script>
+// st(name, state): what the page itself understood. Shown as text and posted to /log, in order (n).
+let N=0; const P=new URLSearchParams(location.search), app=document.getElementById('app'), sts={}, secs={};
+function st(k,v){ const s=typeof v==='string'?v:JSON.stringify(v);
+  if(!sts[k]){ sts[k]=document.createElement('div'); sts[k].className='st'; (secs[k]||app).append(sts[k]); }
+  sts[k].textContent=k+': '+s;
+  fetch('/log',{method:'POST',keepalive:true,body:JSON.stringify({n:N++,k,v,c:P.get('case')||'',t:Math.round(performance.now())})}); }
+function sec(k,html){ const s=document.createElement('section'); s.innerHTML='<h2>Part '+k+'</h2>'+html; app.append(s); secs[k]=s; return s; }
+const $=(q,r=document)=>r.querySelector(q);
+hd.onclick=()=>st('header','hit');
+
+{ // 1 time field as in Buffer
+  sec('time','<div style="width:240px"><input role="combobox" aria-label="Post time" aria-expanded="false" autocomplete="off" id="tm"></div>'); const i=$('#tm');
+  const all=[]; for(let h=0;h<24;h++) for(const m of ['00','15','30','45']) all.push(((h+11)%12+1)+':'+m+' '+(h<12?'AM':'PM'));
+  let box=null, shown=[], mark=0, picked='';
+  const draw=()=>{ if(!box) return; box.replaceChildren(...shown.map((t,n)=>{ const d=document.createElement('div'); d.setAttribute('role','option'); d.textContent=t; d.className=n==mark?'mark':''; d.setAttribute('aria-selected',n==mark);
+    d.onmousedown=e=>e.preventDefault(); d.onclick=()=>pick(t); return d; })); };
+  const close=()=>{ box?.remove(); box=null; i.setAttribute('aria-expanded','false'); };
+  const pick=t=>{ picked=t; i.value=t; close(); st('time',t); };
+  const open=()=>{ if(box) return; box=document.createElement('div'); box.className='pop'; box.setAttribute('role','listbox'); box.setAttribute('aria-label','Post time options'); i.after(box); shown=all; mark=0; i.setAttribute('aria-expanded','true'); draw(); };
+  i.addEventListener('focus',e=>{ if(e.isTrusted) open(); });
+  i.addEventListener('input',e=>{ if(!(e.isTrusted&&e instanceof InputEvent&&e.inputType)) return; open(); const q=i.value.trim().toLowerCase(); shown=all.filter(t=>t.toLowerCase().startsWith(q)); mark=0; draw(); });
+  i.addEventListener('keydown',e=>{ if(!box) return; if(e.key=='ArrowDown'){ mark=Math.min(mark+1,shown.length-1); draw(); e.preventDefault(); } if(e.key=='ArrowUp'){ mark=Math.max(mark-1,0); draw(); e.preventDefault(); }
+    if(e.key=='Enter'&&shown[mark]){ e.preventDefault(); pick(shown[mark]); } if(e.key=='Escape') close(); });
+  i.addEventListener('blur',()=>{ if(i.value!==picked) st('timelost',i.value); i.value=picked; close(); });
+}
+{ // 2 react-select
+  sec('country','<div id="rs" style="border:1px solid #888;width:240px;padding:4px"><span id="rsv">Select...</span> <input role="combobox" aria-label="Country" aria-expanded="false" readonly style="width:20px;border:0;outline:0"></div>');
+  const c=$('#rs'), i=$('input',c), all=['Austria','Belgium','Canada','Denmark','Portugal','Spain']; let box=null, mark=0;
+  const close=()=>{ box?.remove(); box=null; i.setAttribute('aria-expanded','false'); };
+  const pick=t=>{ $('#rsv').textContent=t; close(); st('country',t); };
+  const draw=()=>box.replaceChildren(...all.map((t,n)=>{ const d=document.createElement('div'); d.setAttribute('role','option'); d.textContent=t; d.className=n==mark?'mark':''; d.onmousedown=e=>e.preventDefault(); d.onclick=()=>pick(t); return d; }));
+  const open=()=>{ box=document.createElement('div'); box.className='pop'; box.setAttribute('role','listbox'); c.after(box); mark=0; i.setAttribute('aria-expanded','true'); draw(); };
+  c.addEventListener('mousedown',e=>{ if(e.button) return; e.preventDefault(); i.focus(); box?close():open(); });
+  i.addEventListener('keydown',e=>{ if(e.key=='ArrowDown'||e.key=='ArrowUp'){ e.preventDefault(); if(!box) return open(); mark=(mark+(e.key=='ArrowDown'?1:all.length-1))%all.length; draw(); }
+    else if(e.key=='Enter'&&box){ e.preventDefault(); pick(all[mark]); } else if(e.key=='Escape') close(); });
+  i.addEventListener('blur',close);
+}
+{ // a menu that needs 0.4 s to open, as the account menu of Google does
+  sec('slowmenu','<button id="sm" aria-haspopup="true" aria-expanded="false">Slow account menu</button><span id="smb"></span>'); const b=$('#sm'); let on=false, n=0;
+  b.addEventListener('click',()=>{ on=!on; const now=on; st('slowmenuclicks',++n); setTimeout(()=>{ b.setAttribute('aria-expanded',String(now)); $('#smb').textContent=now?'Add another account':''; st('slowmenu',now?'open':'closed'); },400); });
+}
+{ // 3 Radix-like menu
+  sec('menu','<button id="mb" aria-haspopup="menu" aria-expanded="false">More options</button>'); const b=$('#mb'); let box=null;
+  const close=()=>{ box?.remove(); box=null; b.setAttribute('aria-expanded','false'); };
+  const open=()=>{ box=document.createElement('div'); box.className='pop'; box.setAttribute('role','menu'); b.setAttribute('aria-expanded','true');
+    for(const t of ['Duplicate post','Archive post','Pin post']){ const d=document.createElement('div'); d.setAttribute('role','menuitem'); d.tabIndex=-1; d.textContent=t; let done=0; const go=()=>{ if(done++) return; st('menu',t); setTimeout(close); }; d.addEventListener('pointerup',go); d.addEventListener('click',go); box.append(d); } b.after(box); };
+  b.addEventListener('pointerdown',e=>{ if(e.button==0){ box?close():open(); e.preventDefault(); } });
+  b.addEventListener('keydown',e=>{ if(['Enter',' ','ArrowDown'].includes(e.key)){ e.preventDefault(); if(!box) open(); $('div',box).focus(); } });
+  document.addEventListener('pointerdown',e=>{ if(box&&!box.contains(e.target)&&e.target!==b) close(); },true);
+}
+{ // 4 editor like Slate/Lexical
+  sec('editor','<div id="ed" contenteditable="plaintext-only" role="textbox" aria-multiline="true" aria-label="Post text"></div>'); const d=$('#ed'); let model='', ok=false;
+  d.addEventListener('beforeinput',e=>{ ok=e.isTrusted&&!!e.inputType; });
+  d.addEventListener('input',e=>{ if(!(ok&&e.isTrusted&&e.inputType)) return; ok=false; model=d.textContent.replace(/\n$/,''); st('editor',model); });
+  d.addEventListener('blur',()=>{ if(d.textContent.replace(/\n$/,'')!==model){ st('editorlost',d.textContent); d.textContent=model; } });
+}
+{ // 5 controlled input
+  sec('nickname','<input aria-label="Nickname" id="nk" value="old">'); const i=$('#nk'); let model='old';
+  i.addEventListener('input',()=>{ model=i.value; st('nickname',model); });
+  setInterval(()=>{ if(i.value!==model) i.value=model; },50);
+}
+{ // 6 date picker, always starts in December 2026
+  sec('date','<button id="db">Pick a date</button><div id="cal"></div>'); const M='January February March April May June July August September October November December'.split(' '), D='Sunday Monday Tuesday Wednesday Thursday Friday Saturday'.split(' ');
+  let y=2026,m=11; const c=$('#cal'), ord=n=>n+(n%10==1&&n!=11?'st':n%10==2&&n!=12?'nd':n%10==3&&n!=13?'rd':'th');
+  const draw=()=>{ c.replaceChildren(); const mk=(t,l,f)=>{ const b=document.createElement('button'); b.textContent=t; b.setAttribute('aria-label',l); b.onclick=f; c.append(b); };
+    mk('<','Go to the Previous Month',()=>go(-1)); const h=document.createElement('b'); h.textContent=M[m]+' '+y; c.append(h); mk('>','Go to the Next Month',()=>go(1)); c.append(document.createElement('br'));
+    for(let d=1;d<=new Date(y,m+1,0).getDate();d++) mk(d,`${D[new Date(y,m,d).getDay()]}, ${M[m]} ${ord(d)}, ${y}`,()=>{ st('date',`${y}-${m+1}-${d}`); c.replaceChildren(); }); };
+  const go=n=>setTimeout(()=>{ m+=n; if(m>11){m=0;y++} if(m<0){m=11;y--} draw(); st('month',M[m]+' '+y); },150);
+  $('#db').onclick=()=>c.firstChild?c.replaceChildren():draw();
+}
+{ // 7 difficult buttons
+  sec('strict','<button id="b1">Strict button</button>'); let n1=0; b1.onclick=e=>{ if(e.detail==0||!e.isTrusted) return st('strictignored','yes'); st('strict',++n1); };
+  sec('follow','<span id="fw"></span>'); let n2=0; const mk=()=>{ const b=document.createElement('button'); b.textContent='Follow'; b.onclick=()=>{ st('follow',++n2); setTimeout(()=>b.isConnected&&b.replaceWith(mk()),100); }; return b; }; $('#fw').append(mk());
+  sec('slow','<button id="b2">Start countdown</button> <button id="b3">Slow button</button>'); b2.onclick=()=>{ b3.disabled=true; setTimeout(()=>b3.disabled=false,700); st('countdown','started'); }; b3.onclick=()=>st('slow','clicked');
+  sec('covered','<button id="b4">Covered button</button>'); b4.onclick=()=>st('covered','clicked');
+  sec('remove','<div>First card <button id="r1">Remove</button></div><div>Second card <button id="r2">Remove</button></div>'); r1.onclick=()=>st('remove','first'); r2.onclick=()=>st('remove','second');
+}
+{ // 8 virtual list: only the visible entries exist
+  sec('entry','<div id="vl" tabindex="0" role="list" aria-label="Entries"><div class="in" style="height:3000px"></div></div>'); const v=$('#vl'), q=$('.in',v);
+  const draw=()=>{ const a=Math.floor(v.scrollTop/30); q.replaceChildren(...[...Array(6)].map((_,k)=>a+k).filter(k=>k<100).map(k=>{ const b=document.createElement('button'); b.textContent='Open entry '+(k+1); b.style.top=k*30+'px'; b.onclick=()=>st('entry',k+1); return b; })); }; v.onscroll=draw; draw();
+}
+{ // 9 file input behind a button
+  sec('file','<button id="fb">Select to upload files</button><input type="file" id="fi" multiple hidden>'); fb.onclick=()=>fi.click(); fi.onchange=()=>st('file',[...fi.files].map(f=>f.name+' '+f.size).join(','));
+}
+{ // 10 late content, spinner, dialog. With &still all of it is there from the start
+  const late=P.has('still')?0:1;
+  sec('late','<div id="lt"></div><div id="sp">Loading spinner</div>'); for(const [ms,t] of [[300,'First part ready'],[900,'Second part ready'],[2500,'Third part ready']]) setTimeout(()=>{ const d=document.createElement('p'); d.textContent=t; lt.append(d); if(ms==2500){ const b=document.createElement('button'); b.textContent='Late button'; b.onclick=()=>st('late','clicked'); lt.append(b); } },ms*late); setTimeout(()=>{ sp.textContent='Spinner finished'; },1500*late);
+  sec('dialog','<button id="dg">Open dialog</button>'); dg.onclick=()=>{ const o=document.createElement('div'); o.id='ov'; o.innerHTML='<div role="dialog" aria-modal="true" aria-label="Rename dialog"><label>Dialog name <input id="dn"></label> <button id="dc">Confirm dialog</button></div>'; document.body.append(o); dc.onclick=()=>{ st('dialog',dn.value); o.remove(); }; };
+}
+{ // 11 iframe and shadow root
+  window.st=st; sec('frame','<iframe title="Inner frame" src="frame.html" width="500" height="60"></iframe>');
+  sec('shadow','<div id="sh"></div>'); const r=$('#sh').attachShadow({mode:'open'}); r.innerHTML='<input aria-label="Shadow field"> <button>Shadow button</button>'; $('input',r).oninput=e=>st('shadowfield',e.target.value); $('button',r).onclick=()=>st('shadow','clicked');
+}
+{ // 12 "Leave site?" after an edit. The runner can switch it off (/guard) to close a window that a case left behind.
+  sec('guard','<input aria-label="Guarded note" id="gn">'); let dirty=false; gn.oninput=()=>{ dirty=true; st('guard',gn.value); };
+  addEventListener('beforeunload',e=>{ if(!dirty) return; const x=new XMLHttpRequest(); x.open('GET','/guard',false); try{ x.send(); if(x.responseText=='off') return; }catch{} st('guardasked','yes'); e.preventDefault(); e.returnValue='x'; });
+}
+{ // 13 plain form
+  sec('form','<form id="fm"><label>Full name <input name="name"></label> <label>Email address <input name="email" type="email"></label> <label>Plan <select name="plan"><option>Free</option><option>Team</option><option>Business</option></select></label> <label><input type="checkbox" name="news"> Newsletter</label> <label>Volume <input type="range" name="vol" min="0" max="100" value="50"></label> <button>Send form</button></form>');
+  let n=0; fm.onsubmit=e=>{ e.preventDefault(); st('sent',{count:++n,...Object.fromEntries(new FormData(fm))}); };
+  sec('bottom','<div style="height:900px"></div><button id="bt">Bottom button</button>'); bt.onclick=()=>st('bottom','clicked');
+}
+{ const n=+P.get('rows')||0; let h=''; for(let i=1;i<=n;i++) h+=`<div class="row"><span>Row ${i}</span><input type="checkbox" aria-label="Pick row ${i}"><a href="#r${i}">Link ${i}</a><span>Value ${i}</span><button>Edit row ${i}</button></div>`; // 7 nodes in the accessibility tree
+  if(n){ const s=sec('rows',h); s.onclick=e=>{ if(e.target.tagName=='BUTTON') st('rows',e.target.textContent); }; } }
+document.title='Test hard page'+(P.get('title')?' '+P.get('title'):''); st('load',location.search);
+</script></body></html>
