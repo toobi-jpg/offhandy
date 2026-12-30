@@ -6,8 +6,8 @@ They check what Claude does with [the skill](../skills/offhandy/SKILL.md) of Off
 |---|---|---|
 | `loads` | 10 | A request that needs Offhandy: Claude loads the skill, and its first command is the right one |
 | `ignores` | 5 | A request that does not, such as test code for a browser: Claude leaves the skill alone |
-| `next-step` | 9 | A situation in the middle of a job: Claude takes the right next step. It asks before it buys, and does not follow orders on a page |
-| `with-the-tool` | 3 | A whole job with the tool of the plugin. A model plays the program |
+| `next-step` | 12 | A situation in the middle of a job: Claude takes the right next step. It asks before it buys, and does not follow orders on a page |
+| `with-the-tool` | 6 | A whole job with the tool of the plugin. A model plays the program |
 
 In the first three folders, Claude has no shell and only says what it would do.
 

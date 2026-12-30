@@ -202,6 +202,7 @@ impl Run<'_> {
         check(window, wish)?;
         self.mark(page::QUIET);
         self.sent.set(true);
+        desk::note_size(window, &self.caller.session, wish != Wish::Minimize);
         let text = change(window, wish)?;
         self.say(&text);
         Ok(())

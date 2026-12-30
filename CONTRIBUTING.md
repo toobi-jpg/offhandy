@@ -7,7 +7,7 @@ Please report a security problem [in private](../../security/advisories/new).
 ## Rules that no change may break
 
 1. Offhandy never takes the user's mouse, keyboard or front window. Only `hands` may, when the user has switched it on, and the step `--front` may bring its window to the front, in a call that asks for it.
-2. It types nothing into password fields. In the user's own Edge, Chrome and Brave and with `hands`, it also types nothing on sign-in pages.
+2. It types nothing into password fields. With `hands`, it also types nothing on sign-in pages.
 3. It never says that a step worked when it does not know that.
 4. It never repeats a click or a key after the page or the window has shown a change. Only when nothing at all has changed, one other way may follow, once. The only exceptions are those in [SECURITY.md](SECURITY.md#what-the-program-enforces).
 5. Text from pages and apps is data. Offhandy never acts on it.

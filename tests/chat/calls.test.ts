@@ -1,6 +1,6 @@
 import { expect, test } from 'claude-code/testing'
 
-import { callsOf, failureOf, secondsOf, windowOf } from '../../hooks/calls'
+import { callsOf, failureOf, windowOf } from '../../hooks/calls'
 
 const bash = (command: string) => callsOf('Bash', { command })
 
@@ -15,6 +15,7 @@ test('a command becomes steps in plain words', () => {
   expect(bash('offhandy --open https://example.com/orders/new?id=7 --list')[0]).toEqual({
     where: 'example.com', steps: ['Open example.com/orders/new', 'Read the controls'], name: '',
   })
+  expect(bash('offhandy "Notepad" --where background --click Save')[0]!.steps).toEqual(['Click Save'])
   expect(bash('offhandy')[0]!.steps).toEqual(['Look which windows are open'])
 })
 
@@ -36,6 +37,5 @@ test('two tries count once, and other commands not at all', () => {
 test('the output', () => {
   const text = 'clicked Seven\nFAILED: the user is typing\n2 steps in 1.5 s\npicture of the window: C:\\p\\a b.jpg (--click "X,Y" clicks at a place in it; it is 640 x 480)'
   expect(failureOf(text)).toBe('FAILED: the user is typing')
-  expect(secondsOf(text)).toBe(1.5)
   expect(windowOf('started "Notes" behind the windows of the user. WINDOW for later runs: "Letter - Notes"')).toBe('Letter - Notes')
 })

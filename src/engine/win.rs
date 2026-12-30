@@ -1,5 +1,6 @@
 //! What the engine needs from Windows itself. Nothing here activates a window, sets the front, or sends input.
 
+use super::split;
 use std::ffi::OsString;
 use std::fs::File;
 use std::io;
@@ -15,8 +16,11 @@ use std::time::{Duration, Instant};
 use std::{mem, ptr};
 use windows::Win32::Media::{timeBeginPeriod, timeEndPeriod};
 use windows_sys::core::GUID;
-use windows_sys::Win32::Foundation::{HWND, LPARAM, RECT, WAIT_OBJECT_0};
-use windows_sys::Win32::Graphics::Gdi::{EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO};
+use windows_sys::Win32::Foundation::{ERROR_INSUFFICIENT_BUFFER, HWND, LPARAM, RECT, WAIT_OBJECT_0};
+use windows_sys::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, MonitorFromRect, HDC, HMONITOR, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
+use windows_sys::Win32::NetworkManagement::IpHelper::{GetExtendedTcpTable, TCP_TABLE_OWNER_PID_LISTENER};
 use windows_sys::Win32::System::Com::CoTaskMemFree;
 use windows_sys::Win32::System::Pipes::{CreatePipe, PeekNamedPipe};
 use windows_sys::Win32::System::Registry::{RegGetValueW, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RRF_RT_REG_SZ};
@@ -125,6 +129,8 @@ pub static TEST_USER: Mutex<Option<TestUser>> = Mutex::new(None);
 
 /// The same for a program that fills the whole screen.
 pub static TEST_FULL: AtomicBool = AtomicBool::new(false);
+/// Only for the tests: the PC has one screen.
+pub static TEST_ONE: AtomicBool = AtomicBool::new(false);
 
 /// The window in front. While the front changes there is none for a moment, so it asks again.
 pub fn front() -> isize {
@@ -217,28 +223,51 @@ pub struct Spot {
     pub scale: f64,
 }
 
-/// A place on the leftmost side screen where the user can watch: 2/3 of its width, and not down to the bottom, so that something
-/// of their own windows stays in sight there. None without a side screen, or while an app fills a whole screen, as a game does.
-pub fn side_spot() -> Option<Spot> {
-    unsafe extern "system" fn each(handle: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> i32 {
-        let mut info: MONITORINFO = mem::zeroed();
-        info.cbSize = mem::size_of::<MONITORINFO>() as u32;
-        GetMonitorInfoW(handle, &mut info);
-        if info.dwFlags & MONITORINFOF_PRIMARY == 0 {
-            let (mut dpi, mut same) = (96, 96);
+/// A screen of the user, in pixels.
+pub struct Screen {
+    pub whole: RECT,
+    /// Without the taskbar.
+    pub work: RECT,
+    pub scale: f64,
+    first: bool,
+}
+
+impl Screen {
+    fn of(handle: HMONITOR) -> Screen {
+        let mut info = MONITORINFO { cbSize: mem::size_of::<MONITORINFO>() as u32, ..unsafe { mem::zeroed() } };
+        let (mut dpi, mut same) = (96, 96);
+        unsafe {
+            GetMonitorInfoW(handle, &mut info);
             GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, &mut dpi, &mut same);
-            (*(found as *mut Vec<(RECT, u32)>)).push((info.rcWork, dpi));
         }
-        1
+        let first = info.dwFlags & MONITORINFOF_PRIMARY != 0;
+        Screen { whole: info.rcMonitor, work: info.rcWork, scale: dpi as f64 / 96.0, first }
     }
-    let mut sides: Vec<(RECT, u32)> = Vec::new();
-    unsafe { EnumDisplayMonitors(ptr::null_mut(), ptr::null(), Some(each), &mut sides as *mut _ as LPARAM) };
-    if fills_screen() {
-        return None;
+
+    /// The one on which the most of this place lies.
+    pub fn at(place: RECT) -> Screen {
+        Screen::of(unsafe { MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST) })
     }
-    let (r, dpi) = sides.into_iter().min_by_key(|(r, _)| (r.left, r.top))?;
-    let (w, h) = ((r.right - r.left) * 2 / 3, (r.bottom - r.top) * 17 / 20);
-    Some(Spot { x: r.right - w - 16, y: r.top + 16, w, h, scale: dpi as f64 / 96.0 })
+
+    /// The main screen, unless an app fills a whole screen.
+    pub fn first() -> Option<Screen> {
+        let main = RECT { left: 0, top: 0, right: 1, bottom: 1 }; // its corner is always the zero point
+        (!fills_screen()).then(|| Screen::at(main))
+    }
+
+    /// The leftmost side screen. None without one, or while an app fills a whole screen, as a game does.
+    pub fn side() -> Option<Screen> {
+        if TEST_ONE.load(Ordering::SeqCst) {
+            return None;
+        }
+        unsafe extern "system" fn each(handle: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> i32 {
+            (*(found as *mut Vec<Screen>)).push(Screen::of(handle));
+            1
+        }
+        let mut all: Vec<Screen> = Vec::new();
+        unsafe { EnumDisplayMonitors(ptr::null_mut(), ptr::null(), Some(each), &mut all as *mut _ as LPARAM) };
+        all.into_iter().filter(|s| !s.first).min_by_key(|s| (s.work.left, s.work.top)).filter(|_| !fills_screen())
+    }
 }
 
 /// Whether an app fills a whole screen, as a game or a film does.
@@ -291,6 +320,27 @@ pub fn running(profile: &Path) -> isize {
     unsafe { FindWindowExW(HWND_MESSAGE, ptr::null_mut(), class.as_ptr(), name.as_ptr()) as isize }
 }
 
+/// The process that takes connections at this port of 127.0.0.1.
+pub fn listens(port: u16) -> Option<u32> {
+    const IPV4: u32 = 2;
+    let (mut table, mut size): (Vec<u32>, u32) = (Vec::new(), 0);
+    // it can grow between two calls
+    for _ in 0..5 {
+        let code = unsafe { GetExtendedTcpTable(table.as_mut_ptr().cast(), &mut size, 0, IPV4, TCP_TABLE_OWNER_PID_LISTENER, 0) };
+        if code == 0 {
+            let mut rows = table.get(1..)?.as_chunks::<6>().0.iter().take(table[0] as usize); // state, here, port, there, port, process
+            let here = u32::from_ne_bytes([127, 0, 0, 1]);
+            return rows.find(|row| row[1] == here && u16::from_be(row[2] as u16) == port).map(|row| row[5]);
+        }
+        if code != ERROR_INSUFFICIENT_BUFFER {
+            return None;
+        }
+        table = vec![0; size as usize / 4 + 64];
+        size = table.len() as u32 * 4;
+    }
+    None
+}
+
 /// The parts of the window that show a web page. With some profiles the toolbar of Chrome is one too.
 pub fn pages_in(window: isize) -> Vec<isize> {
     let class = wide("Chrome_RenderWidgetHostHWND");
@@ -322,7 +372,7 @@ pub fn put(window: isize, Spot { x, y, w, h, .. }: Spot) {
 
 /// The same for a small window that a page opens: beside the window of the page, in its own size.
 pub fn put_beside(window: isize) {
-    match side_spot() {
+    match split::spot(*split::LAST.lock().unwrap()) {
         Some(spot) => put(window, Spot { x: spot.x + 40, y: spot.y + 40, w: 0, ..spot }),
         None => put_behind(window),
     }

@@ -173,6 +173,16 @@ pub fn window(window: isize, hosts: &[u32]) -> Option<String> {
 
 pub const NOTIFICATION: &str = "REFUSED: only the user may answer a notification, because it does not say for sure which program has sent it. Ask the user to answer it, or use the window of that program";
 
+pub const ALLOW: &str = "REFUSED: the user's browser asks them now whether to allow remote debugging, and only they may answer that. No step does anything in that browser until then";
+pub const SWITCH: &str =
+    "REFUSED: this is the page with the switch for remote debugging, and only the user may use it. Tell them what to do there";
+
+/// Whether this is the address of that page, which each browser has under its own name.
+pub fn has_switch(address: &str) -> bool {
+    let address = address.trim().to_lowercase();
+    ["chrome", "edge", "brave"].iter().any(|name| address.strip_prefix(name).is_some_and(|rest| rest.starts_with("://inspect")))
+}
+
 /// The program that shows the notifications of all others.
 pub fn shows_notifications(window: isize) -> bool {
     desk::program(window) == "ShellExperienceHost"
@@ -460,6 +470,16 @@ mod tests {
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DefWindowProcW, DestroyWindow, FindWindowW, RegisterClassW, WNDCLASSW,
     };
+
+    #[test]
+    fn the_page_with_the_switch() {
+        for address in ["chrome://inspect/#remote-debugging", "edge://inspect", "brave://inspect/", "Chrome://Inspect/#devices"] {
+            assert!(has_switch(address), "{address}");
+        }
+        for address in ["", "chrome://settings/", "https://example.com/?u=chrome://inspect", "https://inspect.example.com/"] {
+            assert!(!has_switch(address), "{address}");
+        }
+    }
 
     #[test]
     fn a_server_of_a_stranger() {

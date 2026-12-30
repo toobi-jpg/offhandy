@@ -13,10 +13,15 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
+use windows_sys::Win32::Foundation::{
+    ERROR_BAD_NETPATH, ERROR_HOST_UNREACHABLE, ERROR_NETNAME_DELETED, ERROR_NETWORK_UNREACHABLE, ERROR_SEM_TIMEOUT,
+};
 use windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT;
 
 /// Seconds that a command waits for the list.
 const ANSWER: u64 = 10;
+/// Seconds that it waits for the PC with the list. Windows waits 21 s for one that is off.
+const AWAKE: u64 = 3;
 /// After a try without an answer the next runs leave the file alone for this long.
 const PAUSE: Duration = Duration::from_secs(60);
 /// Bytes of the entries that one command shows.
@@ -212,14 +217,32 @@ fn deliver<T>(home: &Path, end: Instant, then: impl FnOnce(&mut Vec<String>) -> 
     Ok(answer)
 }
 
+/// Why the PC with the list cannot be reached. One that is on answers this at once, if only with a no, also while its disk still starts.
+fn away(list: &Path) -> Option<String> {
+    let Some(Component::Prefix(prefix)) = list.components().next() else { return None };
+    let Prefix::UNC(server, _) = prefix.kind() else { return None };
+    let pipe = format!(r"\\{}\pipe\srvsvc", server.to_string_lossy());
+    let Some(answer) = limited(AWAKE, move || fs::metadata(pipe)) else {
+        return Some(format!("its PC did not answer within {AWAKE} s; when it is on, try again"));
+    };
+    // for a while after a try Windows says it at once
+    let off = [ERROR_BAD_NETPATH, ERROR_NETNAME_DELETED, ERROR_SEM_TIMEOUT, ERROR_NETWORK_UNREACHABLE, ERROR_HOST_UNREACHABLE];
+    answer.err().filter(|e| e.raw_os_error().is_some_and(|code| off.contains(&(code as u32)))).map(|e| e.to_string())
+}
+
 /// The same for a command, which waits only so long. What does not answer goes on in a thread of its own.
 fn now<T: Send + 'static>(home: &Path, then: impl FnOnce(&mut Vec<String>) -> Result<T, String> + Send + 'static) -> Result<T, String> {
-    let (folder, busy, end) = (home.to_path_buf(), Busy::new(), Instant::now() + Duration::from_secs(ANSWER - 2)); // nothing is written after the answer
+    let (list, start) = (place(home), Instant::now());
+    if let Some(why) = away(&list) {
+        return Err(format!("{}: {why}", list.display()));
+    }
+    let (folder, busy, end) = (home.to_path_buf(), Busy::new(), start + Duration::from_secs(ANSWER - 2)); // nothing is written after the answer
     let work = move || {
         let _busy = busy;
         deliver(&folder, end, then)
     };
-    limited(ANSWER, work).unwrap_or_else(|| Err(format!("{}: no answer within {ANSWER} s", place(home).display())))
+    let left = ANSWER.saturating_sub(start.elapsed().as_secs());
+    limited(left, work).unwrap_or_else(|| Err(format!("{}: no answer within {ANSWER} s", list.display())))
 }
 
 // ---------------------------------------------------------------- the commands
@@ -384,7 +407,7 @@ pub fn kind_of(text: &str) -> Option<&'static str> {
         return Some("the list shows no entries");
     }
     let bare = text.split('"').step_by(2).collect::<Vec<_>>().join(" "); // names and values stand in quotation marks
-    const NONE: [&str; 15] = [
+    const NONE: [&str; 16] = [
         "REFUSED",
         "STOPPED",
         "the user has come",
@@ -397,6 +420,7 @@ pub fn kind_of(text: &str) -> Option<&'static str> {
         "was not closed",
         "was not changed",
         "the window of the last run",
+        "the connection to the user's browser",
         "is minimized",
         "takes down, up",
         "names no key",
@@ -516,6 +540,7 @@ mod tests {
         assert_eq!(kind_of("FAILED: my own words"), None);
         assert_eq!(kind_of("FAILED: 10,000 messages wait for this window already, so Windows takes no more"), Some("no answer"));
         assert_eq!(kind_of("REFUSED: this is a password field"), None);
+        assert_eq!(kind_of("FAILED: the connection to the user's browser has ended: they have closed it"), None);
         for theirs in [
             "the user is typing in this program, and this step could take their keyboard; try again when they pause",
             "the user is working in this program, and this step could take their keyboard; try again when they have left it",

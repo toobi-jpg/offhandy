@@ -12,6 +12,7 @@ def layers(name, o, page, h):
 def off():
     ui('config', 'view', 'off'); out = ui('--open', URL, '--click', 'Strict button'); time.sleep(.6); h = state()[2]; views = [line for _, file, line in R.programs(0x1000) if file.startswith(R.WORK.lower()) and '--view' in line]
     check('view = off shows nothing, and no program of the view runs', 'Strict' in out and not h and not views, (out, sorted(h), views)); ui('page', '--done'); ui('config', 'view', 'default')
+    ui('config', 'steps', 'default'); ui('--open', URL, '--click', 'Strict button'); time.sleep(.6); h = state()[2]; check('without the setting steps there is a hand and a cursor, and no card', FRAME | {'Hand', 'Cursor'} <= set(h) and 'Card' not in h, sorted(h)); ui('page', '--done'); time.sleep(3.5); ui('config', 'steps', 'on')
 
 
 def website():
@@ -43,6 +44,7 @@ def app():
     p = A.Program('classic'); was = p.rect(); ui(A.C, '--click', 'Apply'); time.sleep(.6)
     try:
         o, _, h = state(p.h); check('app: cursor on the control', *points_at('Apply', p.h)); layers('app', o, p.h, h); check('app: a window in sight stays in its place', p.rect() == was, (was, p.rect()))
+        ui(A.C, '--click', 'Apply', '--done'); time.sleep(1.7); h = state(p.h)[2]; check('app: at the end the hand has the cursor again, and no box is left', 'Card' in h and not {'Cursor', 'Box', 'Ripple'} & set(h), sorted(h))
         c = cover(was); time.sleep(.3); ui(A.C, '--click', 'Apply'); time.sleep(.6); o, _, h = state(p.h)
         check('app: a window of the user covers frame and cursor', FRAME <= set(h) and all(o.index(c) < o.index(x) for k, x in h.items() if k not in ('Card', 'Hand')), [cls(x) for x in o][:12])
         ui('--done'); time.sleep(4); o, _, h = state(p.h); check('app: nothing is left after --done', not h, sorted(h))

@@ -12,12 +12,14 @@ use std::time::Instant;
 use std::{env, fs, io};
 
 /// The key, its values with the default first, and what it is for.
-const KEYS: [(&str, &[&str], &str); 5] = [
+const KEYS: [(&str, &[&str], &str); 7] = [
     ("order", &["offhandy, built-in", "built-in, offhandy", "offhandy", "built-in"], "which computer use an agent takes first, this one or its built-in one. One that is left out is never used"),
+    ("where", &["auto", "background", "front"], "where the windows of a job stand. auto: minimized apps stay minimized, and all others go to the side screen, where you can watch. background: nothing on your screens moves. front: the window comes up where you see it, also from minimized and with one screen, and your keyboard stays yours"),
     ("browser", &["own", "chrome", "edge", "brave"], "where --open works: in Offhandy's own window, or in your own browser with your sign-ins"),
     ("own-browser", &["auto", "chrome", "edge", "brave"], "what Offhandy's own window runs in. auto takes the one that it has used before, or the first that is installed. The full path of another program with the engine of Chrome works too"),
     ("learn", &["on", "off"], "whether it saves and shows notes about apps and sites and the steps that worked in apps, remembers places in apps, and records its faults"),
-    ("view", &["on", "off"], "whether you see a frame and the steps at the window in which an agent works"),
+    ("view", &["on", "off"], "whether you see a hand, a frame and a second cursor at the window in which an agent works"),
+    ("steps", &["off", "on"], "whether you also see a card with the steps there"),
 ];
 const HEAD: &str = "# The settings of Offhandy. offhandy config shows what each one means.\n";
 
@@ -60,6 +62,11 @@ fn default(key: &str) -> &'static str {
 
 pub fn get(key: &str) -> String {
     chosen(&store::read(&file()).unwrap_or_default(), key).unwrap_or(default(key).into())
+}
+
+/// Whether the user has chosen this, also when it is the default.
+pub fn is_chosen(key: &str) -> bool {
+    chosen(&store::read(&file()).unwrap_or_default(), key).is_some()
 }
 
 /// An error when the user has switched off notes and faults.
@@ -153,14 +160,17 @@ pub fn words(args: &[String]) -> Option<&[String]> {
         .map(|(_, words)| words)
 }
 
-/// The answer to `offhandy config` and the words behind it. `may_set`: the caller is a command line and not a tool of an agent.
+/// The answer to `offhandy config` and the words behind it. `may_set`: the caller is a command line and not a tool of an agent. That one sets only
+/// `where`, because Offhandy itself tells it to ask the user for that.
 pub fn config(words: &[String], may_set: bool) -> Result<String, String> {
     match words {
         [] => Ok(list()),
         [key] if key == "order" => Ok(order().into()),
         [key] if KEYS.iter().any(|(name, ..)| name == key) => Ok(format!("{key} = {}", get(key))),
         [key] => set(&file(), key, ""),
-        _ if !may_set => Err(format!("only the user changes a setting, with: offhandy config {}", words.join(" "))),
+        [key, ..] if !may_set && key != "where" => {
+            Err(format!("only the user changes a setting, with: offhandy config {}", words.join(" ")))
+        }
         [key, value @ ..] => set(&file(), key, &value.join(" ")),
     }
 }

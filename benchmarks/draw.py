@@ -1,14 +1,12 @@
-"""The pictures of the README, as if cut in lino like the logo: ink and cream, flat, with slightly uneven edges. Red stands only for what went wrong.
-report.py calls this. The letters are outlines of the fonts Schibsted Grotesk and, for code, Roboto Mono (letters.json, their licences are in letters.OFL.txt), so a picture looks the same on every computer."""
+"""The pictures of the README, as if cut in lino like the logo: ink and cream, flat, with slightly uneven edges.
+report.py calls this. The letters are outlines of the font Schibsted Grotesk (letters.json, its licence is in letters.OFL.txt), so a picture looks the same on every computer."""
 import json, math, pathlib, random
 from html import escape
 
 HERE = pathlib.Path(__file__).parent
-INK, CREAM, RED, GREY = '#1e1c20', '#f2edd5', '#d8452e', '#8a867b'
+INK, CREAM, GREY = '#1e1c20', '#f2edd5', '#8a867b'
 LETTERS = json.loads((HERE / 'letters.json').read_text('utf-8'))
-HAND = json.loads((HERE.parent / 'scripts' / 'hand.json').read_text('utf-8'))
-CODE = 'mono'
-FACES = {True: '800', False: '500'}  # else it is CODE
+FACES = {True: '800', False: '500'}
 WIDTH, EDGE = 880, 44  # as wide as a README on GitHub, and what stays free beside the content. On a phone all is 2.4 times smaller, so no letter is below 26
 
 
@@ -63,7 +61,7 @@ class Picture:
 
     def text(self, words, x, y, size, bold=True, fill=CREAM, end=False, tight=0):
         """Writes from x on, or up to it, and says where the words end."""
-        font = LETTERS[FACES.get(bold, bold)]; at, uses = 0, []
+        font = LETTERS[FACES[bold]]; at, uses = 0, []
         for letter, after in zip(words, words[1:] + ' '):
             wide, drawn = font['glyphs'][letter]
             if drawn: uses.append((self.letters.setdefault((bold, letter), f'l{len(self.letters)}'), at))
@@ -72,26 +70,12 @@ class Picture:
         self.shapes.append(f'<g fill="{fill}" transform="translate({number(x)} {number(y)}) scale({scale:g})">' + ''.join(f'<use href="#{name}" x="{place}"/>' for name, place in uses) + '</g>')
         return x + at * scale
 
-    def window(self, left, top, right, bottom, title, light):
-        """A window: light and in front, or dark and behind."""
-        if light: self.block(left - 7, top - 7, right + 7, bottom + 7, INK); self.block(left, top, right, bottom)
-        else: self.frame(left, top, right, bottom, 5)
-        line = INK if light else CREAM; self.block(left + 5, top + 47, right - 5, top + 51, line, .6); self.text(title, left + 22, top + 35, 27, fill=line)
-        for i in range(3): self.dot(right - 78 + i * 25, top + 26, 6, line)
-
-    def hand(self, x, y, size):
-        """The hand that points, as in the live view, with the tip of its finger at this place."""
-        shapes = HAND['pointer']; tip = min((point for _, points in shapes['hand'] for point in points), key=lambda point: point[1]); scale = size / 1000
-        drawn = lambda which: ''.join(outline(points) for _, points in shapes[which])
-        self.shapes.append(f'<g transform="translate({number(x - tip[0] * scale)} {number(y - tip[1] * scale)}) scale({scale:g})"><path fill="{INK}" stroke="{INK}" stroke-width="26" stroke-linejoin="round" d="{drawn("ground")}"/>'
-                           f'<path fill="{CREAM}" fill-rule="evenodd" d="{drawn("hand")}"/></g>')
-
-    def logo(self, x, y, wide):
-        """The hand of the logo. This is the left end of its wrist, and the height at which its fingers stand."""
-        scale = wide / 1060; self.shapes.append(f'<svg x="{number(x)}" y="{number(y - 413 * scale)}" width="{number(wide)}" height="{number(485 * scale)}" viewBox="170 455 1060 485">{logo()}</svg>')
+    def logo(self, x, y, high):
+        """The hand of the logo with its cursor. This is its left end, and where its wrist ends."""
+        self.shapes.append(f'<svg x="{number(x)}" y="{number(y - high)}" width="{number(high * 416 / 540)}" height="{number(high)}" viewBox="46 -12 416 540" stroke-width="0" stroke-linejoin="round" stroke-linecap="round">{logo()}</svg>')
 
     def svg(self, label):
-        letters = ''.join(f'<path id="{name}" d="{LETTERS[FACES.get(bold, bold)]["glyphs"][letter][1]}"/>' for (bold, letter), name in self.letters.items())
+        letters = ''.join(f'<path id="{name}" d="{LETTERS[FACES[bold]]["glyphs"][letter][1]}"/>' for (bold, letter), name in self.letters.items())
         return '\n'.join([f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {WIDTH} {self.height}" role="img" aria-label="{escape(label)}">', f'<defs>{letters}<clipPath id="card"><path d="{outline(self.inside)}"/></clipPath></defs>',
                           f'<path fill="{CREAM}" d="{outline(self.outside)}"/><path fill="{INK}" d="{outline(self.inside)}"/>', '<g clip-path="url(#card)">', *self.shapes, '</g>', '</svg>', ''])
 
@@ -116,42 +100,21 @@ def chart(title, rows, again=None):
     return picture
 
 
-def hero(lines, numbers):
-    """You write code in front, a hand brings out the release behind it, and what that saves. Each number has its name, and the first of a group what it is about."""
-    picture = Picture(760, 9)
-    for i, line in enumerate(lines): picture.text(line, EDGE, 78 + i * 48, 41, tight=6)
-    picture.window(300, 200, 836, 522, 'Release 2.0', False); picture.logo(617, 200, 212)
-    picture.text("What's new", 326, 302, 27, False); picture.frame(500, 268, 812, 320); picture.text('Works offline', 516, 304, 27)
-    picture.block(580, 364, 768, 430); picture.text('Submit', 602, 409, 35, fill=INK); picture.window(46, 334, 530, 564, 'sync.ts', True)
-    for i, words in enumerate(('for (const edit of queue) {', '  await push(edit)', '  if (!online()) break', '  done.ad')): end = picture.text(words, 68, 422 + i * 40, 26, CODE, INK)
-    picture.block(end + 3, 518, end + 8, 550, INK, .4); picture.hand(748, 418, 110)
-    for i, (value, name, about) in enumerate(numbers):
-        x = EDGE + 2 + (192 * i if i < 3 else 602); picture.text(about, x, 616, 27, False); picture.text(value, x - 2, 678, 62, tight=14); picture.text(name, x, 716, 29, False)
+def hero(about, numbers):
+    """What it saves: a large line for each number, so that it reads well on a phone too, and above them what they are about."""
+    picture = Picture(130 + 104 * len(numbers), 9); picture.text(about, EDGE, 80, 38, False)
+    words = EDGE + max(Picture(9, 1).text(value, 0, 0, 92) for value, _ in numbers) + 26
+    for i, (value, name) in enumerate(numbers): picture.text(value, EDGE, 186 + 104 * i, 92); picture.text(name, words, 186 + 104 * i, 80, False)
     return picture
 
 
 def chat(ask, line, steps):
-    """The chat of Claude Code: what the user asked, the line of Offhandy, and the steps behind it."""
-    picture = Picture(232 + 46 * len(steps), 6); wide = Picture(9, 1).text(ask, 0, 0, 30, False)
-    picture.block(WIDTH - EDGE - wide - 56, 44, WIDTH - EDGE, 104); picture.text(ask, WIDTH - EDGE - 28, 84, 30, False, INK, True); picture.logo(EDGE, 186, 92)
-    end = picture.text('Offhandy', EDGE + 112, 184, 32); picture.text(line, end + 18, 184, 30, False)
+    """Claude Code: what the user asked, and above the prompt the bar of Offhandy, open to its steps."""
+    bar = 186 + 46 * len(steps); picture = Picture(bar + 130, 6); wide = Picture(9, 1).text(ask, 0, 0, 30, False)
+    picture.block(WIDTH - EDGE - wide - 56, 44, WIDTH - EDGE, 104); picture.text(ask, WIDTH - EDGE - 28, 84, 30, False, INK, True); picture.logo(EDGE + 14, bar + 16, 84)
+    end = picture.text('Offhandy', EDGE + 112, bar - 2, 32); picture.text(line, end + 18, bar - 2, 30, False); picture.frame(EDGE, bar + 28, WIDTH - EDGE, bar + 98); picture.block(EDGE + 26, bar + 46, EDGE + 30, bar + 80, wobble=.4)
     for i, step in enumerate(steps):
-        y = 236 + 46 * i; picture.cut(EDGE + 112, y - 10, EDGE + 119, y - 1, 4); picture.cut(EDGE + 118, y - 1, EDGE + 132, y - 21, 4); picture.text(step, EDGE + 148, y, 30, False)
-    return picture
-
-
-def typed(title, rows):
-    """What arrived of a text that the user typed. Each row: the tool, what it says beside it, and the lines, in which a lost letter is None."""
-    picture = Picture(116 + 288 * len(rows) + 8, 5); picture.text(title, EDGE, 78, 42, tight=6)
-    for row, (name, words, lines) in enumerate(rows):
-        y = 112 + 288 * row; lost = any(letter is None for line in lines for letter in line)
-        picture.text(name, EDGE, y + 44, 32, not lost); picture.text(words, WIDTH - EDGE, y + 46, 44, fill=RED if lost else CREAM, end=True, tight=6); picture.block(EDGE, y + 68, WIDTH - EDGE, y + 252)
-        for i, line in enumerate(lines):
-            x, base = EDGE + 26, y + 122 + 52 * i; piece = ''
-            for letter in [*line, '']:
-                if letter: piece += letter; continue
-                if piece: x = picture.text(piece, x, base, 38, False, INK); piece = ''
-                if letter is None: picture.block(x + 2, base - 28, x + 17, base + 4, RED, 1); x += 20
+        y = 160 + 46 * i; picture.cut(EDGE + 112, y - 10, EDGE + 119, y - 1, 4); picture.cut(EDGE + 118, y - 1, EDGE + 132, y - 21, 4); picture.text(step, EDGE + 148, y, 30, False)
     return picture
 
 

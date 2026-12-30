@@ -5,7 +5,7 @@ Goal: Claude uses websites and desktop apps while the user types and works in an
 ## What it is made of
 One program, `offhandy.exe`, has three roles. The **client** (`offhandy [WINDOW] [STEPS]`) passes the steps on, prints the answer and ends. The
 **engine** (`--engine`) does the steps and stays in memory for 10 minutes after its last work, and longer while a page waits to
-close. The **view** (`--view`) draws the frame, the card with the steps and the second cursor. The client starts the engine, and the
+close. The **view** (`--view`) draws the hand, the frame, the second cursor and, when the user wants it, the card with the steps. The client starts the engine, and the
 engine starts the view, both without a console window.
 
 ## The rule above all others
@@ -17,17 +17,20 @@ switch on: it has [rules of its own](#the-real-mouse-and-keyboard-hands).
 Two exceptions, both through one function in `watch.rs`. The step `--front` brings a window to the front. And the engine gives the front BACK.
 [The front window](#the-front-window) has both.
 
+One place where the rule does not hold: when a page of a job opens a small window in the user's own browser over DevTools, the browser itself gives that
+window the keyboard, and Offhandy can only give it back. A letter typed in that moment can go there. [Remote debugging](#beside-the-user-remote-debugging) has more.
+
 ## Contents
 - [Client and engine](#client-and-engine): the pipe between them, who may use it, the MCP server
 - [Where its things are](#where-its-things-are): the folder `.offhandy`, and the settings of the tests
 - [Websites: Offhandy's own Chrome](#websites-offhandys-own-chrome): how it starts and is driven, downloads, windows, sessions, signing in
 - [Steps](#steps): names, clicks, text, waits, and what a step does when a page changes under it
 - [Desktop apps](#desktop-apps): UI Automation and messages, when the user works in the same app, lists, pictures, menus, `--drag`, `--size`, `--start`
-- [The user's own browsers: `edge` and `chrome`](#the-users-own-browsers-edge-and-chrome): one window for the job, without DevTools
+- [The user's own browsers: `edge` and `chrome`](#the-users-own-browsers-edge-and-chrome): one window for the job, and how it works beside the user when they allow DevTools there
 - [The front window](#the-front-window): how the engine gives it back, and `--front`
 - [The real mouse and keyboard: `hands`](#the-real-mouse-and-keyboard-hands): the only part that takes the PC
 - [The list of faults](#the-list-of-faults): faults, notes and places, and what never gets into them
-- [Live view](#live-view): the frame, the card, and the steps in the chat
+- [Live view](#live-view): the hand, the frame, the card, and the steps in Claude Code
 - [Code](#code): where the steps are
 - [Build and tests](#build-and-tests): the suites and what they need
 
@@ -99,7 +102,7 @@ after its last run, without and with a click or typing there; the last one also 
   an address and a redirect of the server get past that.
 - `Emulation.setFocusEmulationEnabled` on every page, so that it has the focus for itself while the user types elsewhere.
 - The window opens without activation (`STARTF_USESHOWWINDOW`, `SW_SHOWNOACTIVATE`) on the leftmost side screen, in the
-  upper right part of its work area. The engine never raises it later, never moves it when the user moved it, and
+  upper right part of its work area, or [beside the windows of the user](#split-a-screen) there. The engine never raises it later, never moves it when the user moved it, and
   never closes a tab that the engine did not open.
 - A page can open a small window at any moment, also between two runs. `watch.rs` sees each new window of this Chrome with
   SetWinEventHook and puts it at once beside the place of the page's window, or behind all others when there is no side
@@ -245,7 +248,7 @@ session: a part of it for looking and opening, the whole title for all else. Whe
   Tests: an invisible desktop has the clipboard of the user. So the unit test works in another window station, and the case `clipboard` is in
   `tests/real_tests.py`.
 - A dialog of the page (`alert`, `confirm`): its text goes to the output; `--click OK` or `--click Cancel` answers it. "Leave site?" is
-  answered with leave when the job itself goes on to another page.
+  answered with leave when the job itself goes on to another page. In a browser of the user it does not even come up then (`leaves` in `theirs.rs`).
 
 ## Desktop apps
 `src/engine/app/`, for every run whose WINDOW is not `page` and that has no `--open`, `--new` or `--sign-in`; also for apps made
@@ -331,6 +334,8 @@ with Chromium and for the user's own browsers when a WINDOW name asks for one, o
   question of LibreOffice about the format of a file.
 - F1 to F12 (`press_in_window`) are posted to the main window, or to the dialog that has taken it out of use: most programs take such keys in their
   message loop, which never sees a sent message. A menu entry that has the key comes first, as for ctrl+s.
+- Shortcuts with ctrl cannot be sent in the background. When no menu names one, the error names the button that does what the keys do in nearly
+  every program (`USUAL`), or else the menus that are closed.
 
 ### Rows and lists
 - A row of a list, a table or a tree is one line with its cells, and any of its cells finds it. Rows that are all called like their class
@@ -339,8 +344,8 @@ with Chromium and for the user's own browsers when a WINDOW name asks for one, o
   or one of its cells, is looked for in the whole of each long list (`rows.rs`): the list itself hands out its rows without moving
   (`ItemContainer`), or the look goes page by page and puts the list back. Only the row that a step needs comes on the screen.
   When two rows fit, also in two lists, the step fails and names both.
-  It also fails when the time (20 s) ends before the lists do, when a list stands before its end, or when a window does not answer,
-  and only one row was found: the rest can have a second one. A row in sight with the whole name is taken all the same.
+  It also fails when the time (20 s, or up to 60 s when the look will be through by then) ends before the lists do, when a list stands before
+  its end, or when a window does not answer, and only one row was found: the rest can have a second one. A row in sight with the whole name is taken all the same.
   A list can move late: until its row is in sight, another row that has the text only as a part is not taken. When the row does not come, the
   step fails.
 - Some programs give a control another id at each look. Then a number means the control of the same window, kind and name at the same place.
@@ -442,7 +447,9 @@ with Chromium and for the user's own browsers when a WINDOW name asks for one, o
   the shown name ends with it too.
 
 ### Windows: side screen, close and size
-- A window that the user does not see goes to the side screen and comes back with `--done`, or after 45 s without a run.
+- A window that others cover goes to the side screen and comes back with `--done`, or after 45 s without a run. One that is minimized stays so (`show` in
+  `desk.rs`): the user has put it away, and controls work there by UI Automation. A step that fails there says that `--size restore` can help. What the user has open
+  there [makes room](#split-a-screen).
 - `--close` (`close.rs`) posts `WM_SYSCOMMAND` with `SC_CLOSE`, which a click on the X sends too, also to the frame of an app from the Store. Then
   it waits up to 5 s until the window is gone, hidden (an app that goes on beside the clock) or asks something: a new window of the program, or a
   new button in the window itself. A window that a dialog holds gets nothing, because its X does nothing either. The desktop belongs to Explorer
@@ -470,6 +477,37 @@ with Chromium and for the user's own browsers when a WINDOW name asks for one, o
   screen gets its old place back too. After `minimize` it may, as each minimized window. The window of a job in `edge` or
   `chrome` is still the one of the job then (`of_job`), unless the user had moved it before. A page in Offhandy's own Chrome takes the same
   way and not DevTools, where `Browser.setWindowBounds` has other pixels and makes a maximized window the active one.
+
+### Where a job stands
+The setting `where` and `--where` for one job (`Where` in `args.rs`, `screen_for` in `split.rs`). `--where` counts for the session until `--done`, or until 10 minutes after its last run.
+- `auto` is the side screen, and `background` is what a PC with one screen always had: no window moves, and new ones open behind the others.
+- `front` also brings an app up from minimized, and with one screen it splits the main screen. The front and the keyboard stay with the user in all three. A minimized browser is still refused, because it takes the front.
+- While the setting is not chosen, the first call of a conversation that could move a window does nothing and returns `ASK` (`asks_where` in `run.rs`). The second one goes on as `auto`, so a job without a user never hangs. The question comes from the engine and not from the text of the tool, because a client reads that text once and would go on asking after the answer.
+- A window that a page opens by itself follows the run that began last (`LAST`), because nobody knows its run.
+
+### Split a screen
+`src/engine/split.rs`. A window of a job stands beside the windows of the user on the side screen, not over them.
+- `make_room` looks before a new page, a new window in `edge` or `chrome`, or an app goes there. When its usual place, 2/3 of the width, would
+  cover no window that the user sees, nothing changes. Else the job gets the right part in full height: 1024 pixels times the scale of the screen,
+  at least half, at most 2/3. Below about 1024 many sites change to their layout for a tablet.
+- The windows that would be covered go to the left part. Those that stand there already share it with them, else one of the user would cover
+  another one. Two or three stand one above the other, and the covered ones go first. All others stay.
+- A window counts when it has a title bar, belongs to no job, is not always on top, and shows at 5 of 49 points. One of a fixed size only moves,
+  and only when it fits. When one fills the whole screen without being a maximized window with a title bar, as a film or a page after F11, nothing can share the
+  screen, and the job goes behind. The window for `--sign-in` does not make the others move.
+- The user can type on in a window that moves. It gets no activation, and goes back behind the window that was above it. Windows activates a
+  window that it maximizes. `EnableWindow` stops that (see `--size`), but takes the keyboard from the window that has it. The one in front is
+  active already, so it is maximized without that (`give_place` in `desk.rs`).
+- Nothing moves a window that hangs, that has more rights, in which an action of a job runs, or in which the user holds a button of the mouse.
+- `tidy` runs after each call, every second, and before the engine ends. It asks the windows themselves: when none of a job stands in the right
+  part any more, because it has closed, gone back, or the user has moved or minimized it, those of the user go back, also to maximized. One
+  that stands elsewhere than it was put (50 pixels) or is minimized or maximized is forgotten: the user wants it so. One that cannot go back
+  now gets its turn in a later call.
+- A screen is split once. More windows of jobs use the same right part, and the small windows of a page open there. `Room` keeps the split while a window is on its way.
+- A window of the user can come over the right part of a screen that is split already. `--front` then makes room once more, by the same rules
+  (`give_way`): a window that hides those on the left gets the whole left part, and one beside them shares it with them. One that moves for the
+  second time goes back to where it was before the first. `make_room` does not do that yet: the window of a second job covers such a window.
+- `SPLITS` is locked only to read or to note something, never while a window is asked or moved, and no other lock is taken meanwhile.
 
 ### Start an app or open a file
 - `--start` (`start.rs`) finds the app in `shell:AppsFolder`, and its open windows by the id that they give the taskbar, or by its program. Explorer
@@ -504,8 +542,8 @@ with Chromium and for the user's own browsers when a WINDOW name asks for one, o
 and rules (`BROWSERS`), and so has Brave. One window per session and browser; the steps in it are those of any app. A small window without tabs that comes
 right after an action of the job is of the page: the steps go on there until it closes, and it closes with the job. With the setting `browser`, `--open`
 without a WINDOW works there too, and "page" is then that window. Vivaldi is not there: it draws its tabs and its address bar as a web page, so nobody
-could tell the tabs of the user from that of the job. No DevTools, no extension, no setting, and
-nothing reads cookies or passwords.
+could tell the tabs of the user from that of the job. No extension, and nothing reads cookies or passwords. What stands here needs no DevTools and
+no setting. When the user has switched on remote debugging, the steps go [another way](#beside-the-user-remote-debugging).
 - `chrome.exe --new-window URL` gives the address to the running Chrome, which is found by its message window, whose title is the
   folder of the profile.
 - When the browser does not run, the engine starts it. `--no-startup-window` first: the message window is there after 70 ms, and nothing of
@@ -550,7 +588,42 @@ nothing reads cookies or passwords.
   about a running download is no message box. The first of its two buttons leaves. Brave has a question of its own before a window with more
   than one tab closes (`WindowClosingConfirmDialogView`), and there the first button closes them all. When the user has been in the window
   meanwhile, or a new tab is there, the second button keeps it open: a question that nobody answers would go on asking for the front.
-- A step that types is refused where the address is one for signing in.
+
+### Beside the user: remote debugging
+`src/engine/theirs.rs` and `src/engine/socket.rs`. All windows of a Chrome share one process and one keyboard focus, so messages to one of them disturb
+the user in another. DevTools needs no focus. Chrome 144 and later, and Edge, have a switch for it, which only the user sets: `chrome://inspect/#remote-debugging`.
+- While it is on, the browser listens on 127.0.0.1, and `DevToolsActivePort` in the folder of its profile has the port and the path. That file can be
+  an old one. So the engine connects only when the process that listens there is the one with the message window of this profile.
+- The browser asks the user at each connection, and answers only when they press Allow. So there is one connection for each browser, and all sessions share
+  it. A session that comes while the question is open waits for the same answer, also when the caller of the first one has gone. The step waits 60 s for it,
+  and never asks again by itself, so a failed connection ends `--every` too.
+- Nothing in Offhandy presses that button or sets the switch, and the agent cannot do it by UI Automation: while the question of the engine is open, all that a step
+  sends to that process is refused (`unasked` in `app/input.rs`), and so is every action on the page `inspect` of a browser. A question that another program
+  has raised looks like any other window, and `hands` does not know this one either.
+- `--open` and `--new` go this way whenever the browser takes connections, and the later runs go where the page of the session is (`there` in `run.rs`).
+  From there on it is the engine of Offhandy's own Chrome, with all its steps. A session has a list of pages for each browser, and `Session::turn_to` puts
+  the one of this run in place, so "page" and "chrome" never mix.
+- `Target.setDiscoverTargets` reports all tabs of the user. `State::admit` keeps only the pages that a job has opened, and those that these have opened. Of all
+  others it keeps nothing, not even a number. When the user is in the window of a page and has touched something since the last step in that page, a tab
+  that opens from it is theirs: it is not used and not closed. A window in front that belongs to no job counts as that window when no window of the page is
+  known to be open, because they can have moved the page there (`can_hold`). Not known: a second tab of a page that they have moved out while its first one
+  stays.
+- DevTools does not say which window of Windows a page has. A window counts as one of a job only when it is new since the last step and is the only new
+  one with the size that the browser names. When that is not clear, the window belongs to nobody here, and nothing moves it. The windows are counted anew every
+  200 ms while steps work, but not while one opens. A new one that nobody knows yet is never noted as the place of the user before a step.
+- Windows lets the program in front give the front to another window of its own. When a window of a job gets it from a window of the user in the same browser,
+  it goes back, unless they have clicked outside their window or used Alt or the Windows key (`went` in `watch.rs`). That they type tells nothing, because they
+  type in the same program. Until then it has their keyboard: Chrome activates the window that a page opens, and nothing in DevTools stops that.
+- "Leave site?" would take the keyboard too. So before the job loads another page or closes one, `leaves` sets a mark in page.js, and a listener that is there
+  before those of the page keeps `beforeunload` from them. It counts once. When the user leaves the page, the page asks as always.
+- In a window that is not the last active one, Chrome can answer `confirm()` and `prompt()` with Cancel by itself. DevTools tells only that the dialog has closed.
+  When no step has answered it, the step fails (`canceled` in `steps.rs`), because the page has not done what the click was for.
+- Chrome drops the first click or key before a page has drawn something. Offhandy's own Chrome has a switch against that, the user's has not, so the first
+  input into a new page waits for its first picture, 3 s at most (`drawn` in `page.rs`).
+- A download goes where the user's browser saves all files. The engine changes no setting for that, and names the file when the browser does.
+- Nothing here can end the browser: the engine has no handle of its process, and `Chrome::close` returns at once. It only closes the connection, 10 minutes after the last
+  page of a job has gone, and when the engine ends. When the connection breaks, its pages are forgotten, and stay open for the user:
+  `--close` and `--done` say so. A run that works elsewhere does not start the 10 minutes anew.
 
 ## The front window
 ### Give it back
@@ -566,12 +639,24 @@ back.
 
 Two things follow from that. A window that passes the front on loses its focus with it, and drops the next key: Edge took an address and
 never opened it. So before it activates a window, a step waits until that is over (`watch::passes_on`), and after it has set the focus it
-does both again. And an app from the Store has the front about 0.3 s before Windows shows it. If the engine takes it away in that time with
-SetForegroundWindow, which Windows allows to an engine that has just started, the app stays hidden for good. If the app passes it on itself,
-it does not, so such an app gets `SC_HOTKEY` at once.
+does both again. And an app from the Store has the front before Windows shows it. If Settings loses the front in that time, it stays hidden,
+Windows puts it to sleep, and its window does not answer any more: 4 of 5 starts ended so. So the front goes back as soon as the window shows,
+about 15 ms later.
 
-The event for the front comes a moment before `GetForegroundWindow` tells the same, and also for a window that Windows then keeps from the
-front, so the watcher waits up to 50 ms for that.
+Calculator and Clock show only after 0.4 s. Their content is a window of another program that comes into the frame between 0.35 and 0.7 s. From
+then on `SC_HOTKEY` does nothing in the frame: 0 of 9 times the front came back, and 4 of 4 times before that. So after 0.15 s it goes back in any
+case (`HIDDEN`). These two then show all the same.
+
+When Windows wakes an app that it has put to sleep, the app takes the front and shows 0.2 s later, but no event tells of the front.
+`EVENT_OBJECT_UNCLOAKED` comes when the window shows, so the watcher listens for that too (`woke`).
+
+Windows does not tell all. A dialog for files takes the front once more about 50 ms after it has lost it, and mostly no event tells of the
+second time: with the user away it stayed in front in 6 of 8 tries. And the event for the front comes a moment before `GetForegroundWindow` tells
+the same, also for a window that Windows then keeps from the front. The watcher waits up to 50 ms for that, but on a busy PC a window can come
+later. So for 3 s after such an event the watcher looks itself every 20 ms whether this window has the front (`look_again`), and for no other
+one. Whether a late window is the place of the user is decided at its event: they had touched something in the 500 ms before, or it was not of a
+job. Any other one goes back, but only until the user touches something, because from then on it can be theirs. On a PC so busy that the event
+itself comes more than 500 ms after the click of the user, the window goes back too, and they have to click again.
 
 It never fires when the user went to that window themselves, or was in the same program before: a dialog that a click in the front app opens
 keeps the front. What they click can need longer than 500 ms, as a link in a mail that opens in the app of the job: for another window of
@@ -599,6 +684,11 @@ to it. One watcher does it for Chrome and all apps, so that it knows one front w
 click can follow it, and it would hit the new window. While `SHQueryUserNotificationState` tells of a full screen, the step fails. The window is
 noted as the place of the user (`FRONT`) before it comes, so the watcher does not take it back. If Windows does not let it come, the old place is noted again, and
 the step says so.
+
+When the window would cover the one in front, on any screen, the two [share that screen](#split-a-screen) first, also when it is split already. A window
+that `--front` has brought counts as one of a job while it stands only in the right part, so the next one comes over it. When the user has made it larger, it
+makes room like their others. The split ends when the user closes, minimizes or moves the window that came. If it still stands there when the engine ends, both stay as they are. A window to which `--size` has given a size
+in this session keeps that. To make room can take a moment, so a key that the user has pressed meanwhile keeps the window from the front.
 
 ## The real mouse and keyboard: `hands`
 For apps that name no controls, and only in `src/hands/`. It takes the PC from the user, so:
@@ -660,7 +750,8 @@ DESK LAPTOP | 3x, last 4.2 s | 2026-01-30 to 2026-02-01`, and in Fixed also the 
   several PCs have one list. `offhandy config` does not show this file, because hardly anybody needs it.
 - An entry goes to `faults.waiting.md` in the home folder first, before the answer of the run, and from there to the list after it, so a PC that is
   off (Windows waits 20 s or more for it) holds up nobody, and after a try without an answer the next 60 s are left out. The
-  engine does not end before the entry is in one of the two (`Busy`). `--faults` and `--fixed` wait 10 s at most.
+  engine does not end before the entry is in one of the two (`Busy`). `--faults` and `--fixed` wait 10 s at most, and
+  3 s when that PC does not answer at all.
 - Two writers: (`src/engine/store.rs`) `faults.lock` is open without sharing while one reads, changes and replaces the list, and so are `notes.lock` and `places.lock` for the notes and the places. That
   works over a share, and Windows ends it together with the program. The new text goes to a file of its own that then takes the place of the
   old one, so nobody ever sees a half list. Lines of a person stay.
@@ -678,9 +769,10 @@ DESK LAPTOP | 3x, last 4.2 s | 2026-01-30 to 2026-02-01`, and in Fixed also the 
   browser, and in a window with the engine of Chrome also by the address of its page. So an app that shows its own website in such a
   window is left out too.
 - As little as possible that is private may stand in that line. Only the kinds in `KEPT` keep their name, and only when it does not look like a file, an
-  address, a number with four or more digits, a sentence or a key of a number pad (`may_stay`). Calculator calls such a key "Five", so a button that
-  shows only a digit counts as one too (`shows_number`). A row is `<ListItem>`, a value `VALUE`, a place in a picture `<Place>`. The
-  name of a button can still be a person or a short text. A click that only shows a menu is left out, and so is a `--wait`: its text can be a value.
+  address, a number with four or more digits, a sentence or a key of a number pad (`may_stay`). Calculator calls such a key "Five", and others
+  "Digit 5", so a button that shows only a digit, perhaps with the letters of a phone, or has one behind a word counts as one too (`shows_number`).
+  A row is `<ListItem>`, a value `VALUE`, a place in a picture `<Place>`. The name of a button can still be a person or a short text. A click that
+  only shows a menu is left out, and so is a `--wait`: its text can be a value.
 - Two lines are the same job when their first and their last step are the same and they share 60 % of the names of their controls. The one with fewer calls
   stays, an old one only when this job has used all its controls too: the app can have changed. An app has four such lines at most. They go before
   any note of an agent, and no line of a person goes for them. `--note "worked:"` deletes them.
@@ -697,9 +789,14 @@ DESK LAPTOP | 3x, last 4.2 s | 2026-01-30 to 2026-02-01`, and in Fixed also the 
 `src/view/` reads one JSON message per line from stdin and ends when stdin closes. A process of its own, so that it can never hold up a step. Its
 windows are transparent for the mouse, never take the focus and stay out of screenshots (`OFFHANDY_VIEW_CAPTURE=1` puts them in).
 All of it looks like the logo, a linocut: ink on cream, no other color but the red of a step that failed, and corners as a knife cuts them.
-`node scripts/hand.mjs` draws the hand for the live view, the chat, the logo and the banner from `scripts/hand.json`.
+`node scripts/hand.mjs` draws the hand with its cursor for the live view, the logo, the banner and the bar in Claude Code.
+At work the hand opens, and the second cursor is the one that it held. It goes back into the hand at the end. Its fingers do nothing else.
+An app has one hand: a menu or a dialog belongs to the job of its main window (`home` in `src/view/mod.rs`), also when it has closed already.
+The card with the steps is off (setting `steps`): most users want to see where the agent works, and not each step.
 
-In Claude Code the plugin also shows the steps in the chat (`hooks/`, a mod): one line for all calls after a prompt, which opens to the steps. It reads the
+In Claude Code the plugin also shows the steps (`hooks/`, a mod): one bar above the prompt for all calls after a prompt, which opens to the steps. The calls in
+the chat stay as Claude Code draws them. The next prompt of the user takes the bar away. A failed call is red and says why only when the turn ends with it
+(`turn.complete`): most failures tell the agent to look again, and the next call works. Else its step is a grey line with a cross. The mod reads the
 steps from the call itself. For the state of each one it makes the file `live/SESSION.json` in the home folder and takes it away after the call.
 The engine writes there only when that file exists (`tell_chat`), so nobody else has the file or the work. `claude plugin test .` runs `tests/chat`.
 

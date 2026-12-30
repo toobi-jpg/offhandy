@@ -443,7 +443,9 @@ impl State {
 
 impl Run<'_> {
     pub fn chrome(&self) -> Result<Arc<Chrome>, Stop> {
-        self.chrome.clone().ok_or_else(|| Stop::Fail("FAILED: this session has no open page; start with --open URL".into()))
+        self.chrome
+            .clone()
+            .ok_or_else(|| Stop::Fail(format!("FAILED: this session has no open page; start with {}--open URL", self.prefix())))
     }
 
     // ---------------------------------------------------------------- controls
@@ -670,6 +672,9 @@ impl Run<'_> {
     pub fn mark(&mut self, quiet: f64) {
         self.remember();
         let Ok((chrome, sid)) = self.chrome().and_then(|c| Ok((c, self.sid()?))) else { return };
+        if let Some(page) = self.page() {
+            chrome.acts(&page.root); // a step that chooses by script sends no input
+        }
         let noisy = chrome.state().last_change(&sid).is_some_and(|t| t.elapsed().as_secs_f64() < 0.25);
         self.since = Instant::now();
         self.unheard = false;
@@ -936,14 +941,36 @@ impl Run<'_> {
 
     /// Sends a part of a click, a key or a text. From then on the step must not begin again.
     fn input(&self, method: &str, params: Value) -> Result<u64, Stop> {
-        let call = self.chrome()?.input(&self.sid()?, method, params)?;
+        let (chrome, sid) = (self.chrome()?, self.sid()?);
+        if chrome.is_theirs() {
+            self.drawn(&chrome, &sid)?;
+        }
+        let call = chrome.input(&sid, method, params)?;
         self.sent.set(true);
         Ok(call)
     }
 
+    /// Chrome drops a click or a key before the first picture of a page, and says nothing. Only Offhandy's own one has the switch against that. A page
+    /// can have nothing to draw.
+    fn drawn(&self, chrome: &Chrome, sid: &str) -> Result<(), Stop> {
+        let end = Instant::now() + Duration::from_secs(3);
+        while chrome.state().links.get(sid).is_some_and(|link| !link.drawn && link.dialog.is_none()) {
+            let drawn = "performance.getEntriesByType('paint').length > 0";
+            if self.ask_main(sid, drawn).is_ok_and(|drawn| drawn == true) || Instant::now() > end {
+                chrome.state().links.entry(sid.to_string()).and_modify(|link| link.drawn = true);
+            } else {
+                self.alive()?;
+                sleep(Duration::from_millis(20));
+            }
+        }
+        Ok(())
+    }
+
     /// A page with an open dialog stands still: it would get the input only later, or never.
     fn no_dialog(&self) -> Result<(), Stop> {
-        if self.has_dialog() {
+        if let Some(why) = self.canceled() {
+            Err(Stop::Fail(format!("FAILED: {why}")))
+        } else if self.has_dialog() {
             Err(Stop::Dialog)
         } else {
             Ok(())
@@ -1084,7 +1111,7 @@ impl Run<'_> {
         match chrome.answer(&sid, last, end) {
             Ok(_) | Err(Fault::Dialog) => Ok(()),
             Err(Fault::Lost(_)) if keys > 0 || !chrome.state().links.contains_key(&*sid) => Ok(()),
-            Err(Fault::Closed) => Err(Fault::Closed.into()),
+            Err(fault @ (Fault::Closed | Fault::Parted)) => Err(fault.into()),
             Err(_) => Err(Stop::Fail(format!("FAILED: {what} was sent, but the page did not answer; look before you repeat it"))),
         }
     }

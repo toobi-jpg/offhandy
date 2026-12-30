@@ -1,7 +1,6 @@
 //! The pictures. s is the scale of the monitor. A shape is a function that gives the distance of a point to its edge,
 //! which is negative inside; its mask is smooth because the edge pixels are covered in part.
 
-use crate::view::hand;
 use crate::view::text::Type;
 use std::f64::consts::TAU;
 use std::rc::Rc;
@@ -87,7 +86,12 @@ impl Mask {
             [at(l, b, 0.95, 0.0), at(l, b, 0.2, -0.26), at(l, b, 0.0, -0.8)],
         ]
         .concat();
-        Self::shape(width, height, |x, y| polygon((x, y), &points) - grown)
+        Self::around(width, height, &points, grown)
+    }
+
+    /// The inside of an outline. `grown` makes it larger on every side.
+    pub fn around(width: i32, height: i32, points: &[(f64, f64)], grown: f64) -> Self {
+        Self::shape(width, height, |x, y| polygon((x, y), points) - grown)
     }
 
     fn mixed(&self, other: &Mask, mix: impl Fn(f32, f32) -> f32) -> Self {
@@ -261,7 +265,6 @@ fn frame(s: f64, corner: f64, line: f64) -> Frame {
 pub struct Look {
     pub s: f64,
     pub card: (Image, Mask),
-    pub pointer: (Image, i32),
     pub frame: Frame,
     pub around: Frame,
 }
@@ -280,13 +283,7 @@ impl Art {
         if let Some(look) = self.looks.iter().find(|look| look.s == s) {
             return look.clone();
         }
-        self.looks.push(Rc::new(Look {
-            s,
-            card: card(s),
-            pointer: hand::pointer(s),
-            frame: frame(s, 8.0, 2.0),
-            around: frame(s, 5.0, 1.8),
-        }));
+        self.looks.push(Rc::new(Look { s, card: card(s), frame: frame(s, 8.0, 2.0), around: frame(s, 5.0, 1.8) }));
         self.looks[self.looks.len() - 1].clone()
     }
 }

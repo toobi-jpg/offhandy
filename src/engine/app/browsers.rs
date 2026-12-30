@@ -1,13 +1,14 @@
-//! `edge` and `chrome`: the window of a session in the user's own Edge or Chrome, for sites that need their sign-ins. The steps in it are
-//! those of any app. What is said about Chrome here is true for both; only an Edge that the engine has started activates no window.
+//! `edge` and `chrome`: the window of a session in the user's own Edge or Chrome, for sites that need their sign-ins, as long as they have not
+//! switched on remote debugging there: for that see theirs.rs. The steps in it are those of any app. What is said about Chrome here is true for
+//! both; only an Edge that the engine has started activates no window.
 //!
 //! A running Chrome opens a window only as the active one: no switch and no way to start it changes that, and the window is there before
 //! anything could be done to it. While the user works in another program, Windows keeps it from the front. While they work in Chrome,
 //! it would take their letters, so then nothing opens and no question of a page may come up.
 
 use super::desk::{
-    answers, exists, in_front, is_busy, is_chrome, is_chromium, minimized, owner, pid_of, placement, shares_front, stand_at, title,
-    user_is_in, windows, works_in,
+    answers, exists, in_front, is_busy, is_chromium, minimized, owner, pid_of, placement, shares_front, stand_at, title, user_is_in,
+    windows, works_in,
 };
 use super::hold::Hold;
 use super::input::{BUSY, QUIET};
@@ -18,9 +19,9 @@ use crate::engine::page::Press;
 use crate::engine::run::Stop;
 use crate::engine::tabs::Watch;
 use crate::engine::text::{host_and_path, quote};
+use crate::engine::theirs::asks_user;
 use crate::engine::win::running;
 use crate::engine::{watch, win};
-use crate::hands::controls::addresses;
 use crate::start::{start, start_from};
 use crate::{name, settings};
 use serde_json::Value;
@@ -53,8 +54,13 @@ impl Browser {
         win::local().unwrap_or_default().join(self.folder) // whatever the environment of the caller says
     }
 
+    /// The same, or the folder that a test names.
+    pub fn folder_in(&self, args: &[String]) -> PathBuf {
+        args.iter().find_map(|a| a.strip_prefix("--user-data-dir=")).map_or_else(|| self.profile(), PathBuf::from)
+    }
+
     /// The file of the program, when it is installed.
-    fn file(&self) -> Option<PathBuf> {
+    pub fn file(&self) -> Option<PathBuf> {
         win::browser_path(self.program).filter(|file| file.is_file())
     }
 }
@@ -141,8 +147,6 @@ pub fn browser(window: &str) -> Option<&'static Browser> {
 /// The time without input after which the user has left a window of Chrome that is still in front. Longer than for an app, because a new
 /// window of a job takes the front from it for a moment.
 pub const LOCKED: Duration = Duration::from_secs(200);
-
-const SIGN_IN: &str = "REFUSED: this is a page for signing in, and only the user fills it in";
 
 /// Stands for a program in `Hold`: one session at a time opens a window.
 const OPENING: u32 = u32::MAX;
@@ -389,7 +393,7 @@ fn leave_page(window: isize, old: &[isize], closing: bool) -> Result<(), Stop> {
                 known(window, |m| m.visited |= matches!(theirs, Ok(true)));
                 theirs.is_err() || known(window, |m| m.visited) != Some(false)
             };
-            let theirs = if closing { user_is_in(window) } else { is_busy(window) };
+            let theirs = asks_user(window) || if closing { user_is_in(window) } else { is_busy(window) }; // the first button can be Allow
             if theirs {
                 return Ok(()); // they answer
             }
@@ -482,6 +486,10 @@ pub fn is_sign_in(address: &str) -> bool {
         "signing-in anmelden einloggen connexion se-connecter iniciar-sesion acceder accedi entrar inloggen logga-in logowanie zaloguj";
     ["signin", "sign-in", "sign_in", "login", "log-in", "logon", "auth/authorize"].iter().any(|word| place.contains(word))
         || whole.split(['/', '.']).any(|part| WHOLE.split(' ').any(|word| word == part))
+}
+
+pub fn wants_sign_in(browser: &Browser) -> String {
+    format!("note: this page has a password field or the address of a sign-in page. When it wants a sign-in, ask the user to do that in this window, and then go on with {}", browser.window)
 }
 
 fn busy<T>() -> Result<T, Stop> {
@@ -627,8 +635,7 @@ impl App<'_, '_> {
 
     fn new_window(&mut self, browser: &'static Browser, url: &str) -> Result<isize, Stop> {
         let Browser { window: name, called, .. } = browser;
-        let folder = self.run.more.iter().find_map(|a| a.strip_prefix("--user-data-dir=")).map(PathBuf::from); // only in the tests
-        let folder = folder.unwrap_or_else(|| browser.profile());
+        let folder = browser.folder_in(&self.run.more);
         let program = browser.file().ok_or_else(|| Stop::Fail(format!("FAILED: {}", missing(name))))?;
         self.leave_desktop()?;
         // The process can change while the first window opens, and then a second session would take that window for its own. It lets go of the
@@ -696,8 +703,9 @@ impl App<'_, '_> {
             unsafe { PostMessageW(window as HWND, WM_CLOSE, 0, 0) };
             return busy();
         }
-        match self.spot() {
-            Some(spot) => stand_at(window, spot),
+        let room = self.room(window);
+        match &room {
+            Some(room) => stand_at(window, room.spot),
             None => win::put_behind(window), // it can hang
         }
         ALL.lock().unwrap().push(Opened::new(browser, window, self.run.caller.session.clone()));
@@ -785,36 +793,6 @@ impl App<'_, '_> {
         self.key(window, "enter")
     }
 
-    /// Nothing types on a page for signing in, also not a name, and nothing on a page that does not tell its address: a busy one
-    /// does not for a moment. It counts for each window of a browser, also when WINDOW is its title.
-    pub fn no_sign_in(&mut self, step: &str) -> Result<(), Stop> {
-        if !matches!(step, "set" | "type" | "enter" | "key") {
-            return Ok(());
-        }
-        for window in self.windows()?.into_iter().filter(|w| is_chrome(*w) && owner(*w) == *w) {
-            let mut address = String::new();
-            self.until(3.0, 0.02, |app| {
-                address = app.address(window).unwrap_or_default();
-                Ok(!address.is_empty() || !exists(window))
-            })?;
-            if is_sign_in(&address) {
-                return fail(SIGN_IN);
-            }
-            if address.is_empty() && exists(window) {
-                return fail("FAILED: the page does not tell its address, so nothing was typed");
-            }
-        }
-        Ok(())
-    }
-
-    /// The same for the page around a control and the pages around that: a frame in a page is a page too.
-    pub fn no_sign_in_around(&self, c: &Control) -> Result<(), Stop> {
-        if is_chrome(c.window) && addresses(c)?.iter().any(|address| is_sign_in(address)) {
-            return fail("REFUSED: this is a frame for signing in, and only the user fills it in");
-        }
-        Ok(())
-    }
-
     /// Tells the caller when the user has to sign in.
     pub fn tell_sign_in(&mut self) {
         let (Some(browser), Some(window)) = (self.s.browser, self.own_window()) else { return };
@@ -824,7 +802,7 @@ impl App<'_, '_> {
             Ok(page.map_or(Ok(None), |page| uia.first(&page.e, &uia.is(UIA_IsPasswordPropertyId, true)?))?.is_some())
         };
         if is_sign_in(&self.address(window).unwrap_or_default()) || secret().unwrap_or(false) {
-            self.run.say(&format!("note: this page has a password field or the address of a sign-in page. When it wants a sign-in, ask the user to do that in this window, and then go on with {}", browser.window));
+            self.run.say(&wants_sign_in(browser));
         }
     }
 }

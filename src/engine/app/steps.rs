@@ -8,7 +8,7 @@ mod find;
 
 pub use find::{Usable, CLICK_ORDER};
 
-use super::desk::{app_pid, bare_dialog, is_desktop, title, windows};
+use super::desk::{app_pid, bare_dialog, can_come_up, is_chrome, is_desktop, minimized, title, windows};
 use super::hold::Hold;
 use super::rows::Stood;
 use super::uia::uia;
@@ -17,6 +17,7 @@ use super::{fail, seconds, worked, App, ACTIONS};
 use crate::engine::run::Stop;
 use crate::engine::text::{norm, quote};
 use crate::engine::wait::{Wait, STILL};
+use crate::refuse;
 use fields::takes;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
@@ -52,7 +53,6 @@ impl App<'_, '_> {
         if step != "open" {
             self.own_tab()?;
         }
-        self.no_sign_in(step)?;
         if step != "click" {
             self.close_context(); // it lies over the windows of the user
         }
@@ -62,6 +62,12 @@ impl App<'_, '_> {
                 self.run.session.app.context = None;
             }
             let windows = self.windows()?;
+            for window in &windows {
+                self.unasked(*window)?;
+                if is_chrome(*window) && self.address(*window).is_some_and(|address| refuse::has_switch(&address)) {
+                    return fail(refuse::SWITCH);
+                }
+            }
             self.s.site = self.s.site || self.shows_site(&windows); // after the step its window can be closed
             let pids = windows.into_iter().map(app_pid).collect();
             self.hold(pids)?;
@@ -75,6 +81,13 @@ impl App<'_, '_> {
             sleep(seconds(0.15));
             self.s.text = None;
             result = self.one(step, v, limit);
+        }
+        if let Err(Stop::Fail(why)) = &mut result {
+            let is_down = |w: isize| minimized(w) && can_come_up(w);
+            let could_help = ACTIONS.contains(&step) && !matches!(step, "size" | "front") && !why.contains("controls match");
+            if could_help && !self.s.sent && self.windows()?.first().is_some_and(|w| is_down(*w)) {
+                why.push_str("\nnote: this window is minimized, and some apps show and take less then. --size restore brings it up behind the other windows");
+            }
         }
         if result.is_ok() {
             self.s.stood.iter_mut().for_each(Stood::stay);

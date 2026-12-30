@@ -3,7 +3,7 @@
                                                                        With --out it writes DIR/results.md and the charts of these runs into DIR instead
 A run that failed through our own fault does not count: it was repeated. The runs with a user who types have a table of their own, from results/typing.jsonl.
 Each place where agents ran gets tables and charts of its own: the VM, and the PC for lines that do not say where (sub-agents, read by metrics.py)."""
-import argparse, collections, datetime, difflib, json, math, pathlib, re, statistics, tomllib
+import argparse, collections, datetime, json, math, pathlib, re, statistics, tomllib
 import draw
 
 TOOLS = {path.stem: tomllib.loads(path.read_text('utf-8')) for path in (pathlib.Path(__file__).parent / 'tools').glob('*.toml')}
@@ -156,24 +156,8 @@ def built_in():
 def better(tools):
     """How much less than the next best tool a typical job on a website takes with ours."""
     ours, others, middle = next(t for t in tools if t.tool == OURS), [t for t in tools if t.tool != OURS], statistics.median
-    share = lambda values: middle(values(ours)) / min(middle(values(t)) for t in others) - 1
-    return [(f'{share(values):+.0%}'.replace('-', '−'), name) for name, values in (('time', lambda t: t.seconds), ('cost', lambda t: t.dollars), ('tokens', lambda t: t.tokens))]
-
-
-def arrived(row):
-    """What the user typed, with None for each letter that did not arrive. It begins with the word in which the first one got lost, and has three lines."""
-    there = {i for block in difflib.SequenceMatcher(None, row['typed'], row['written'], autojunk=False).get_matching_blocks() for i in range(block.a, block.a + block.size)}
-    first = next((i for i in range(len(row['typed'])) if i not in there), 0); at, lines = row['typed'].rfind(' ', 0, first) + 1, []
-    for _ in range(3): end = max(row['typed'].rfind(' ', at, at + 31), at); lines.append([row['typed'][i] if i in there else None for i in range(at, end)]); at = end + 1
-    return lines
-
-
-def typing():
-    """The tool that took the largest share of the letters from the user, and ours: the sum of all runs, and what arrived in the run in which the most got lost."""
-    rows = [r for r in raw('typing') if 'written' in r]; runs = {tool: [r for r in rows if r['tool'] == tool] for tool in {r['tool'] for r in rows}}
-    total = lambda tool, key: sum(r[key] for r in runs[tool]); share = lambda tool: total(tool, 'letters_lost') / total(tool, 'letters_typed')
-    return 'You type. Your agent works.', [(TOOLS[tool]['name'], f'{total(tool, "letters_lost"):,} of {total(tool, "letters_typed"):,} letters lost', arrived(max(runs[tool], key=lambda r: r['letters_lost'] / r['letters_typed'])))
-                                           for tool in (max(runs.keys() - {OURS}, key=share), OURS)]
+    less = lambda values: 1 - middle(values(ours)) / min(middle(values(t)) for t in others)
+    return [(f'{less(values):.0%}', name) for name, values in (('less time', lambda t: t.seconds), ('less cost', lambda t: t.dollars), ('fewer tokens', lambda t: t.tokens))]
 
 
 def while_typing():
@@ -234,14 +218,12 @@ def main():
             if name == 'benchmark-desktop': both = same(results)
             text += [f'## {title}', '', *table(results), *each_task(results), *more(results)]
     if not options.out:
-        found, lost, say = built_in(), sum(r['letters_lost'] for r in raw('typing') if r['tool'] == OURS), ' '.join
+        found, say = built_in(), ' '.join
         pictures['benchmark-built-in.svg'] = draw.chart(*found), in_words(*found)
-        lines, found = ('You write the next feature.', 'Your agent ships the last one.'), [(*headline[0], 'Websites, against the next best tool'), *((*one, '') for one in headline[1:]), (str(lost), 'letters lost', 'While you type')]
-        pictures['hero.svg'] = draw.hero(lines, found), f'{say(lines)} In front, an editor with code. In the window behind it, a hand submits a release. {" ".join(f"{about}: {value} {name}." if about else f"{value} {name}." for value, name, about in found)}'
-        title, found = typing(); pictures['before-after.svg'] = draw.typed(title, found), say([title, *(f'{name}: {words}.' for name, words, _ in found)])
+        about = 'On websites, against the next best tool'; pictures['hero.svg'] = draw.hero(about, headline), f'{about}: {" ".join(f"{value} {name}." for value, name in headline)}'
         title, found = LADDER; pictures['how-it-works.svg'] = draw.ladder(title, found), say([title, *(f'{i}. {question} {answer.capitalize()}.' for i, (question, answer) in enumerate(found, 1))])
         title, found, (first, later) = notes(); pictures['notes.svg'] = draw.pairs(title, found, (first, later)), say([f'{title}.', *(f'{name}: {before:g} calls, {later.lower()} {after:g}.' for name, before, after in found)])
-        pictures['steps.svg'] = draw.chat(*CHAT), f'The chat of Claude Code. The user asks: {CHAT[0]}. One line says: Offhandy, {CHAT[1]}. Opened, it lists the two steps.'
+        pictures['steps.svg'] = draw.chat(*CHAT), f'Claude Code. The user asks: {CHAT[0]}. A bar above the prompt says: Offhandy, {CHAT[1]}. Opened, it lists the two steps.'
     for name, (picture, words) in pictures.items(): (charts / name).write_text(picture.svg(words), 'utf-8', newline='\n')
     if options.speed: text += speed(read(options.speed))
     text += ['## Desktop apps, while a user types', '', *while_typing()]

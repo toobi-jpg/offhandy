@@ -1,7 +1,8 @@
 //! `offhandy doctor`: whether this PC has what Offhandy needs, a line for each part. It changes nothing and opens no window.
 
 use crate::client::{self, Engine};
-use crate::engine::app::browsers::own;
+use crate::engine::app::browsers::{own, Browser, BROWSERS};
+use crate::engine::theirs::door;
 use crate::engine::win::limited;
 use crate::{hands, name, settings};
 use std::path::Path;
@@ -54,6 +55,17 @@ fn screens() -> String {
     }
 }
 
+/// How Offhandy can work in the user's own browsers. Both ways are fine, so none is a problem.
+fn theirs() -> impl Iterator<Item = String> {
+    BROWSERS.iter().filter(|browser| browser.file().is_some()).map(|browser| {
+        let Browser { window, called, .. } = browser;
+        if door(browser, &[]).is_some() {
+            return format!("the user's own {called}: remote debugging is on, so the steps work there beside them, after they press Allow");
+        }
+        format!("the user's own {called}: remote debugging is off, or it is closed, so the steps work there only while they are in another program. Only the user can switch it on, in {window}://inspect/#remote-debugging")
+    })
+}
+
 /// It is off until the user allows it, so that is no problem.
 fn hands() -> String {
     let file = hands::permission().unwrap_or_default();
@@ -75,9 +87,9 @@ pub fn report() -> (String, bool) {
     let program = env::current_exe().unwrap_or_default();
     let mut lines = vec![format!("{}: {}", client::VERSION, program.display())];
     // The engine first: it makes the home folder when it starts for the first time.
-    let parts = [engine(), browser(), home(), Ok(screens()), Ok(hands())];
+    let parts: Vec<_> = [engine(), browser(), home(), Ok(screens())].into_iter().chain(theirs().map(Ok)).chain([Ok(hands())]).collect();
     let problems = parts.iter().any(Result::is_err);
-    lines.extend(parts.map(|part| part.map_or_else(|text| format!("PROBLEM  {text}"), |text| format!("ok       {text}"))));
+    lines.extend(parts.into_iter().map(|part| part.map_or_else(|text| format!("PROBLEM  {text}"), |text| format!("ok       {text}"))));
     lines.extend(settings::unusual().into_iter().chain(others()).map(|text| format!("note     {text}")));
     (lines.join("\n"), problems)
 }

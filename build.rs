@@ -1,13 +1,14 @@
 //! The client starts at every call, and it needs only kernel32. So the other DLLs load when the engine or the view uses them first: at the
 //! start they would take 7 of 28 ms. tests/web_tests.py checks that none is missing in this list.
 
-const LATER: [&str; 16] = [
+const LATER: [&str; 18] = [
     "advapi32",
     "api-ms-win-shcore-scaling-l1-1-1",
     "bcryptprimitives",
     "dwmapi",
     "dwrite",
     "gdi32",
+    "iphlpapi",
     "ole32",
     "oleacc",
     "oleaut32",
@@ -18,6 +19,7 @@ const LATER: [&str; 16] = [
     "userenv",
     "version",
     "winmm",
+    "ws2_32",
 ];
 
 fn main() {

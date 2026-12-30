@@ -1,0 +1,5 @@
+---
+type: tool_used
+tool: mcp__plugin_offhandy_offhandy__offhandy
+input_match: '"--where"\s*,\s*"front"'
+---

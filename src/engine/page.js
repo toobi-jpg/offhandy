@@ -48,6 +48,9 @@
     setTimeout(() => past.abort());
   };
   listen();
+  // While the job itself leaves, the page does not hear of it, so it cannot ask "Leave site?". Once only: the page can come back from the history.
+  let going = false;
+  const unload = e => { if (going) { going = false; e.stopImmediatePropagation(); } };
   // Another program, such as a mail program, would open in front of the user. So no script sends the page itself there. Not stopped: window.open, a frame with such an address, a redirect of the server.
   const foreign = address => { try { return !!address && !/^(https?|javascript|blob|data|about):$/.test(new URL(address, document.baseURI).protocol); } catch { return false; } };
   navigation.addEventListener('navigate', e => { if (e.cancelable && foreign(e.destination.url)) { e.preventDefault(); offhandyChanged(e.destination.url); } });
@@ -109,6 +112,8 @@
   };
 
   globalThis.offhandy = {
+    // Only in a browser of the user, before the first script of the page and around each way out of it.
+    leaves(yes) { going = yes; addEventListener('beforeunload', unload, true); },
     // What a click on this control has to hit: a box to tick is often hidden behind its label.
     target(n) {
       const e = element(n), r = e?.getBoundingClientRect();

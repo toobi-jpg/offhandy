@@ -13,7 +13,7 @@ Do you want to install or use Offhandy? Then read [docs/for-agents.md](docs/for-
 | `src/view/` | The live view: frame, card and second cursor |
 | `src/name.rs` | The name of the product |
 | `skills/`, `agents/`, `.claude-plugin/` | The plugin for Claude Code |
-| `hooks/`, `types/` | The steps in the chat of Claude Code. Test: `claude plugin test .` |
+| `hooks/`, `types/` | The bar with the steps above the prompt of Claude Code. Test: `claude plugin test .` |
 | `evals/` | Tests for the skill |
 | `tests/` | End-to-end tests in Python |
 | `benchmarks/` | The benchmark |

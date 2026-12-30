@@ -27,12 +27,14 @@ pub mod verbs;
 mod words;
 pub mod worked;
 
-use crate::engine::args::Job;
+use crate::engine::args::{Job, Where};
 use crate::engine::run::{fail, Run, Stop};
+use crate::engine::split::{self, Room};
 use crate::engine::text::{cut, has, host_and_path, norm, quote};
+use crate::engine::theirs::beside;
 use crate::engine::wait::seconds;
 use crate::engine::watch;
-use crate::engine::win::{self, Spot};
+use crate::engine::win::Spot;
 use crate::refuse;
 use crate::start::wide;
 use browsers::{Browser, BROWSERS};
@@ -342,7 +344,12 @@ impl Run<'_> {
             return fail(format!("FAILED: a run of this session with --every looks at its window in the user's {called} again and again, so nothing was done there. Begin this one with a name of its own, --as NAME, and it gets a window of its own with {window} --open URL"));
         }
         let ready = self.app(|app| if starting { Ok(()) } else { app.get_ready(acts) }).unwrap_or(Ok(()));
-        let result = ready.and_then(|()| self.steps(job, steps, opening));
+        let result = ready.and_then(|()| self.steps(job, steps, opening)).map_err(|stop| match (stop, browser) {
+            (Stop::Fail(text), Some(browser)) if text.starts_with(input::BUSY) => {
+                Stop::Fail(format!("{text}. {}", beside(browser, &self.more)))
+            }
+            (stop, _) => stop,
+        });
         let learned = steps.iter().any(|(step, _)| *step == "note");
         let looked = steps.iter().all(|(step, _)| matches!(*step, "list" | "wait" | "gone" | "read" | "look"));
         if let Some(browser) = browser {
@@ -497,12 +504,24 @@ impl App<'_, '_> {
 
     /// The place where the user can watch the steps.
     fn spot(&self) -> Option<Spot> {
-        if self.run.caller.chrome.iter().any(|a| a == "--offhandy-hidden") {
+        if self.run.place == Where::Background {
+            None
+        } else if self.run.caller.chrome.iter().any(|a| a == "--offhandy-hidden") {
             Some(Spot { x: 40, y: 40, w: 1000, h: 700, scale: 1.0 }) // only for the tests
         } else if self.run.visible {
-            win::side_spot()
+            split::spot(self.run.place)
         } else {
             None
+        }
+    }
+
+    /// The same for this window, which goes there now: the windows of the user make room.
+    fn room(&self, window: isize) -> Option<Room> {
+        let spot = self.spot()?;
+        if self.run.visible {
+            split::make_room(window, self.run.place)
+        } else {
+            Some(spot.into())
         }
     }
 
@@ -521,13 +540,12 @@ impl App<'_, '_> {
             return fail(format!("FAILED: {} is minimized. A browser or an app made like one shows no page then, and it takes the front when it comes up, so no step was done in it. Ask the user to open this window; it can stay behind others. {other}", quote(&title(*window), 200)));
         }
         // on the side screen --size would find another size
-        if let (Some(spot), true) = (self.spot(), acts && !self.s.sizes) {
-            if desk::show(&windows, spot, &self.run.caller.session) {
-                self.until(0.6, 0.02, |app| {
-                    Ok(!windows.first().is_some_and(|w| is_chrome(*w) && !app.page_of(*w).is_ok_and(|page| page.is_some())))
-                })?;
-                self.run.say("note: the user can watch this window on the side screen; run --done when the whole job is finished");
-            }
+        let can_go = acts && !self.s.sizes && self.spot().is_some();
+        if can_go && desk::show(&windows, self.run.place == Where::Front, |window| self.room(window), &self.run.caller.session) {
+            self.until(0.6, 0.02, |app| {
+                Ok(!windows.first().is_some_and(|w| is_chrome(*w) && !app.page_of(*w).is_ok_and(|page| page.is_some())))
+            })?;
+            self.run.say("note: the user can watch this window now; run --done when the whole job is finished");
         }
         if windows.iter().any(|w| is_chromium(*w)) {
             self.keep_drawn();

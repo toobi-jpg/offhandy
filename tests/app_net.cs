@@ -600,6 +600,7 @@ class FormsWindow : Form
         var halves = new Panel { Bounds = new Rectangle(340, 464, 200, 30), BackColor = Color.White };
         halves.Controls.AddRange(new Control[] { split, new Panel { Dock = DockStyle.Left, Width = 80, BackColor = Color.Beige } });
         Controls.Add(halves);
+        if (Environment.GetCommandLineArgs().Contains("usual")) Controls.Add(new Button { Text = "Undo last", Bounds = new Rectangle(510, 430, 100, 30) });
         if (gone) Controls.Add(new Last { Bounds = new Rectangle(510, 360, 100, 60), Asked = files.Dispose });
         Shown += (s, e) => { Net.Note("ready", Handle.ToInt64()); if (dialog != "") BeginInvoke((Action)(() => AskForFile(dialog, file))); };
     }
@@ -808,7 +809,7 @@ class WpfWindow : W.Window
         grid.SelectionChanged += (s, e) => { if (grid.SelectedItem != null) Net.Note("wpf row", ((Row)grid.SelectedItem).Name); };
         var list = new Towns { Height = 90 };
         W.Automation.AutomationProperties.SetName(list, "Towns");
-        for (var i = 1; i <= (Environment.GetCommandLineArgs().Contains("short") ? 120 : 500); i++) list.Items.Add("Town " + i);
+        for (var i = 1; i <= (Environment.GetCommandLineArgs().Contains("short") ? 40 : 500); i++) list.Items.Add("Town " + i);
         if (Environment.GetCommandLineArgs().Contains("seat")) list.Items.Add("Window seat");
         list.SelectionChanged += (s, e) => Net.Note("wpf town", list.SelectedItem);
         if (Environment.GetCommandLineArgs().Contains("slow")) list.AddHandler(C.ScrollViewer.ScrollChangedEvent, new C.ScrollChangedEventHandler((s, e) => { if (e.VerticalChange != 0) System.Threading.Thread.Sleep(400); }));
@@ -919,6 +920,7 @@ class WpfWindow : W.Window
             beside.Children.Add(key);
         }
         if (Environment.GetCommandLineArgs().Contains("titled")) beside.Children.Add(new C.Button { Content = "second.txt", IsEnabled = false });
+        if (Environment.GetCommandLineArgs().Contains("usual")) foreach (var name in new[] { "Copy row", "Gallery" }) beside.Children.Add(new C.Button { Content = name });
         var styled = new C.RichTextBox { Width = 120 }; // it has no value for UI Automation
         W.Automation.AutomationProperties.SetName(styled, "Styled");
         styled.TextChanged += (s, e) => Net.Note("wpf styled", new W.Documents.TextRange(styled.Document.ContentStart, styled.Document.ContentEnd).Text.Trim());

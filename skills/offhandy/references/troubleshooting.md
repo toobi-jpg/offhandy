@@ -25,7 +25,7 @@ After `--set`, the output shows the value that the field has now. Compare it wit
 ## What the output says
 
 **`REFUSED`** is a rule of Offhandy, not a fault. Do not look for a way around it.
-- a password field or a sign-in page: the user fills it in.
+- a password field, or with `hands` a sign-in page: the user fills it in.
 - a link that opens another program: give the user the address.
 - a window that is for the user only, such as a terminal, a password manager or a security question of Windows: ask the user, or use your own tools for commands and files.
 
@@ -35,7 +35,7 @@ After `--set`, the output shows the value that the field has now. Compare it wit
 
 **`the user is typing in this program`**: the step has waited 10 seconds for a pause. Other work first, one more try later.
 
-**`the user is working in this program`**: another window of it is in front, and Windows would send their next letters to the wrong one. Other work first, one more try later.
+**`the user is working in this program`**: another window of it is in front, and Windows would send their next letters to the wrong one. Other work first, one more try later. In `edge`, `chrome` and `brave` the user can end this for good with remote debugging: the output says how, and [websites.md](websites.md) has the rest.
 
 **`another session works in this app`**: only one session at a time acts in an app. Try once more later.
 
@@ -56,7 +56,7 @@ After `--set`, the output shows the value that the field has now. Compare it wit
 
 ## The program itself
 
-`offhandy doctor` (with the tool: `["doctor"]`) checks the engine, Chrome and the folder of Offhandy, and says after `PROBLEM` what to do. It also says whether the user has allowed `hands`. It changes no setting.
+`offhandy doctor` (with the tool: `["doctor"]`) checks the engine, Chrome and the folder of Offhandy, and says after `PROBLEM` what to do. It also says whether the user has allowed `hands`, and whether remote debugging is on in their browsers. It changes no setting.
 
 - **`offhandy` is not found**: with the plugin, `/reload-plugins` or a new session. With the script, a new terminal, or call `~/.offhandy/bin/offhandy.exe`. Only in Claude Code does the plugin give the command to your shell. In Codex and Antigravity, take the path in the first line that the tool prints for `["doctor"]`. A terminal of the user never knows the command of a plugin: run it for them.
 - **No browser for Offhandy's own window**: it needs Chrome, Edge or Brave, or the program that `offhandy config own-browser` names. `doctor` says which one it takes. Desktop apps work without one.

@@ -8,7 +8,7 @@ import concurrent.futures, ctypes, os, re, shutil, subprocess, sys, tempfile, ti
 SUITES = {'app': ['app_tests'], 'web': ['web_tests'], 'mcp': ['mcp_tests'], 'view': ['view_move', 'view_check', 'view_cover', 'view_log']}
 CHECKS = 'python tests/links.py', 'cargo fmt --check', 'cargo clippy --locked --all-targets -- -D warnings', 'cargo test --locked'
 SKIP = {}  # cases that cannot work on this PC, and why
-if ctypes.windll.user32.GetSystemMetrics(80) < 2: SKIP |= dict.fromkeys(['app:side_screen', 'app:size_stays', 'app:hangs_at_done', 'app:goes_back_during_every'], 'it needs a second screen')
+if ctypes.windll.user32.GetSystemMetrics(80) < 2: SKIP |= dict.fromkeys(['app:side_screen', 'app:side_beside', 'app:size_stays', 'app:hangs_at_done', 'app:goes_back_during_every'], 'it needs a second screen')
 if 'GITHUB_ACTIONS' in os.environ: SKIP |= {'app:own_key_tab_kept': 'on a machine as slow as those of GitHub, a late event of the page counts as the effect of the Tab key',
                                           'web:slow_form_fast': 'a machine as slow as those of GitHub makes a fast page a slow one, which gets words in one piece'}
 

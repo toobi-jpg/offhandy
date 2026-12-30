@@ -294,7 +294,7 @@ own('longer_name_only', '--click', 'Slow work', '--click', 'Submit', want={'feed
 own('own_number', '--click', 'Issue #2', code=1, never=['issue 1', 'issue 3'], out=['no usable control "Issue #2"'])
 own('value_is_name', '--set', 'Title', 'Paris', want={'title': 'Paris'})
 own('late_list_ignored', '--set', 'Team', 'North', code=1, lacks=['chose'])  # its list comes late and takes no click
-own('sign_in_frame', '--click', 'Open the frame', '--set', 'E-mail', 'ada', code=1, out=['REFUSED: this is a frame for signing in'])
+own('sign_in_frame', '--click', 'Open the frame', '--set', 'E-mail', 'ada', '--set', 'Password', 'x', code=1, out=['set Edit "E-mail" = "ada"', 'REFUSED: this is a password field'])
 own('late_number', '--list', 'Remove', '--click', 'Slow work', '--wait', 'Work done', '9', '--click', '@{Remove 2}', want={'removed Key B': 1}, never=['removed Key A'])
 
 
@@ -326,7 +326,7 @@ rows('wpf_two_lists', NW, '--click', 'Town 400', code=1, never=['wpf town', 'wpf
 case('rows_wpf_two_lists_pages', 'net wpf pages', [NW, '--click', 'Town 400'], code=1, never=['wpf town', 'wpf stop'], out=['2 rows match "Town 400"|only a part of the long lists was looked through'])  # one of them does not hand out its entries, and going through it takes long on a busy PC
 rows('wpf_other_list', NW, '--click', 'Town', want={'wpf row': 'Town'}, never=['wpf town'])  # longer names with it are in sight in another list
 case('rows_wpf_part', 'net wpf small pages slow', [NW, '--click', 'Town 12'], code=1, never=['wpf town'], out=['only a part of the long lists was looked through', 'ListItem "Town 12"'])  # the time ends before the list does
-case('rows_wpf_value', 'net wpf pages short', [NW, '--click', 'Code of Town 10'], {'wpf town': 'Town 10'})  # the text of a cell, whose name is that of its column
+case('rows_wpf_value', 'net wpf small pages short', [NW, '--click', 'Code of Town 10'], {'wpf town': 'Town 10'})  # the text of a cell, whose name is that of its column
 case('rows_wpf_stuck', 'net wpf small pages stuck', [NW, '--click', 'Code of Town 4'], code=1, never=['wpf town'], out=['only a part of the long lists was looked through', 'use its whole name', 'ListItem "Town 4"'])  # the list stops before its end, and the rest can have a second one
 case('rows_wpf_stuck_two_in_sight', 'net wpf small pages stuck', [NW, '--click', 'of Town 900'], code=1, never=['wpf town'], out=['only a part of the long lists was looked through', 'use its whole name', 'ListItem "Copy of Town 900"'])  # one has it in its name, the other only in a cell, which the faster search after the look does not see
 case('rows_wpf_silent', 'net wpf small pages silent', [NW, '--click', 'Code of Town 200'], code=1, never=['wpf town'], out=['no answer from', 'only a part of the long lists was looked through', 'ListItem "Town 200"'])  # it does not answer while the step wants to go through its list
@@ -514,10 +514,10 @@ def side_screen():
     bad = []; p = Program('classic'); h = p.heard()['ready']; u.SetWindowPos(w.HWND(h), None, 60, 60, 900, 700, 0x14); cover = Program('classic'); over = cover.heard()['ready']; u.SetWindowPos(w.HWND(over), w.HWND(0), 0, 0, 1900, 1000, 0x10); u.SetWindowTextW(w.HWND(over), 'The cover')
     place = lambda: (lambda r: (u.GetWindowRect(w.HWND(h), ctypes.byref(r)), (r.left, r.top, r.right - r.left, r.bottom - r.top))[1])(w.RECT())
     was = place(); code, out, _ = ui(C, '--click', 'Apply'); there = place(); ui(C, '--click', 'No such button', '--done'); still = place(); ui('--done'); back = place()
-    if code or 'the user can watch this window on the side screen' not in out: bad.append(f'exit {code}: {out}')
+    if code or 'the user can watch this window' not in out: bad.append(f'exit {code}: {out}')
     if there == was or still != there or back != was: bad.append(f'it stood at {was}, then at {there}, after a step that failed at {still}, after --done at {back}')
-    u.ShowWindow(w.HWND(h), 6); ui(C, '--click', 'Apply'); there = u.IsIconic(w.HWND(h)); ui('--done')
-    if there or not u.IsIconic(w.HWND(h)): bad.append('a minimized window did not come up and go back')
+    u.ShowWindow(w.HWND(h), 6); code, out, _ = ui(C, '--click', 'Apply'); there = u.IsIconic(w.HWND(h)); ui('--done')
+    if code or not there or not u.IsIconic(w.HWND(h)) or 'can watch' in out: bad.append(f'a minimized window came up, or no step works there: exit {code}: {out}')
     u.ShowWindow(w.HWND(h), 4); u.SetWindowPos(w.HWND(over), w.HWND(0), 0, 0, 1900, 1000, 0x10); ui(C, '--click', 'Apply'); x, y, *_ = place(); [u.SetWindowPos(w.HWND(over), w.HWND(z), x, y, 1900, 1000, 0x10) for z in (-1, -2)]; covered = above(over, h)  # Windows does not always put it over the window of another program with 0
     ui(C, '--click', 'Apply', more=is_front(cover)); under = above(over, h); ui(C, '--click', 'Apply', more=is_front(cover, 500))
     if not under or above(over, h): bad.append(f'under the window in which the user works: {under}, under one that they have left: {above(over, h)}; before that it was covered: {covered}')
@@ -534,7 +534,7 @@ def review(test):
         for wire in [wire for wire in WIRES if wire.who not in ('engine', 'chrome', 'edge')]: k.TerminateProcess(ctypes.c_void_p(k.OpenProcess(1, False, wire.pid)), 1); WIRES.remove(wire)
         for h in R.chrome_windows(): u.PostMessageW(w.HWND(h), 0x10, 0, 0)
         wait(lambda: not R.chrome_windows(), 5)  # else the next case takes them for its own
-        if alarm and not test.__name__ in ('gives_front_back', 'dialog_in_invoke_front', 'own_window_of_the_user', 'gives_the_desktop_back', 'chrome_front_back', 'chrome_small', 'front_step', 'front_taken'): found.append(f'TRIPWIRE {alarm}')
+        if alarm and not test.__name__ in ('gives_front_back', 'takes_front_again', 'dialog_in_invoke_front', 'own_window_of_the_user', 'gives_the_desktop_back', 'chrome_front_back', 'chrome_small', 'chrome_beside_small', 'front_step', 'front_beside', 'front_shares', 'front_taken'): found.append(f'TRIPWIRE {alarm}')
         ui('--done', secs=5); ENGINE[0].poll() is None and not any('no answer' in f for f in found) or engine()
         return dict(case=test.__name__, ok=not found, ms=0, why=found, output=[])
     REVIEW[test.__name__] = run; return test
@@ -787,13 +787,39 @@ def password_comes_back():
 
 @review
 def minimized_windows():
-    """A browser and an app made like one take the front when they come up from minimized, so a run leaves them down, all the time."""
-    q, up = small('Two', CHROMIUM), False; u.ShowWindow(w.HWND(q.h), 7)
-    for steps in ['--list', 'Box'], ['--click', 'Headset']:
-        run = Run('Two', *steps)
-        while run.is_alive(): up |= not u.IsIconic(w.HWND(q.h)); time.sleep(.001)
-        code, out, _ = run.result(); yield code != 1 or 'is minimized. A browser' not in out or up, f'{steps}: exit {code}, it was up: {up}: {out[-300:]}'
-    r = small('Three'); u.ShowWindow(w.HWND(r.h), 7); code, out, _ = ui('Three', '--list', 'Box', '--look'); yield code != 1 or 'this window is minimized' not in out or 'Box' not in out or not u.IsIconic(w.HWND(r.h)), f'a picture of a minimized window: exit {code}: {out[-300:]}'
+    """A run leaves a minimized window down, all the time: the user has put it away. The steps work there, except in a browser and an app made like one, which take the front when they come up."""
+    def down(p, title, *steps):
+        h, up = window(title), False; u.ShowWindow(w.HWND(h), 7); run = Run(title, *steps)
+        while run.is_alive(): up |= not u.IsIconic(w.HWND(h)); time.sleep(.001)
+        return *run.result()[:2], up
+    q = small('Two', CHROMIUM)
+    for steps in ['--list', 'Box'], ['--click', 'Headset']: code, out, up = down(q, 'Two', *steps); yield code != 1 or 'is minimized. A browser' not in out or up, f'{steps}: exit {code}, it was up: {up}: {out[-300:]}'
+    r = small('Three'); code, out, up = down(r, 'Three', '--list', 'Box', '--look'); yield code != 1 or 'this window is minimized' not in out or 'Box' not in out or up, f'a picture of a minimized window: exit {code}: {out[-300:]}'
+    for kind, title in ('classic', C), ('forms', F):
+        p = Program(kind); code, out, up = down(p, title, '--click', 'Apply', '--set', 'User name', 'Ada', '--click', 'Enable cap', '--done'); yield code or up or p.heard().get('User name') != 'Ada', f'{kind}: exit {code}, it was up: {up}, it heard {p.heard()}: {out[-300:]}'
+        code, out, up = down(p, title, '--click', 'No such button', '--done'); yield code != 1 or up or '--size restore brings it up' not in out, f'{kind}, no such button: exit {code}, it was up: {up}: {out[-300:]}'; p.end()
+
+@review
+def where_it_works():
+    """The setting where, and --where for one job: background moves nothing, front brings the window up beside the user's, also with one screen, and never makes it the active one. The user is asked once."""
+    ONE = '--offhandy-one-screen=1'; settings = os.path.join(R.HOME, 'settings')
+    user, p = small('Film', wide=u.GetSystemMetrics(0) - 160), Program('classic'); cover(); was = p.rect(); down = lambda: u.ShowWindow(w.HWND(p.h), 7)
+    code, out, _ = ui(C, '--where', 'background', '--click', 'Apply'); yield code or p.rect() != was or 'can watch' in out, f'background: exit {code}, from {was} to {p.rect()}: {out[-300:]}'
+    code, out, _ = ui(C, '--click', 'Apply'); yield code or p.rect() != was, f'the next call of that job: exit {code}, from {was} to {p.rect()}: {out[-300:]}'
+    ui(C, '--list', 'Apply', '--done')
+    for more in [], [ONE]:
+        down(); code, out, _ = ui(C, '--where', 'front', '--click', 'Apply', more=more); yield code or u.IsIconic(w.HWND(p.h)) or 'can watch this window' not in out, f'front {more}: exit {code}, minimized: {u.IsIconic(w.HWND(p.h))}: {out[-300:]}'
+        yield u.GetForegroundWindow() == p.h, f'front {more}: it took the front'
+        ui(C, '--done'); yield not wait(lambda: u.IsIconic(w.HWND(p.h)), 5), f'front {more}: it is not minimized again'
+    u.ShowWindow(w.HWND(p.h), 4)
+    code, out, _ = ui('config', 'where', 'background'); yield code or out.strip() != 'where = background', out
+    was = p.rect(); code, out, _ = ui(C, '--click', 'Apply', '--done'); yield code or p.rect() != was, f'the setting: exit {code}, from {was} to {p.rect()}: {out[-300:]}'
+    os.remove(settings); clicks = lambda: sum(e[0] == 'Apply' for e in p.all()); n = clicks(); asks = {'more': ['--offhandy-asks'], 'session': 'asks'}
+    code, out, _ = ui(C, '--list', 'Apply', **asks); yield code or 'ASK THE USER' in out, f'a look asks: exit {code}: {out[-300:]}'
+    code, out, _ = ui(C, '--click', 'Apply', **asks); yield code != 1 or not out.startswith('ASK THE USER FIRST') or clicks() != n, f'the question: exit {code}, clicks {n} and {clicks()}: {out[:300]}'
+    code, out, _ = ui(C, '--click', 'Apply', '--done', **asks); yield code or 'ASK THE USER' in out or clicks() != n + 1, f'the second time: exit {code}: {out[-300:]}'
+    code, out, _ = ui(C, '--where', 'background', '--click', 'Apply', '--done', more=['--offhandy-asks'], session='told'); yield code or 'ASK THE USER' in out, f'the user has said where: exit {code}: {out[-300:]}'
+    ui('config', 'where', 'auto'); code, out, _ = ui(C, '--click', 'Apply', '--done', more=['--offhandy-asks'], session='chosen'); yield code or 'ASK THE USER' in out, f'chosen: exit {code}: {out[-300:]}'; os.remove(settings)
 
 @review
 def window_goes():
@@ -858,7 +884,7 @@ def dialog_in_invoke_front():
     """The step is over, but its call is not: a dialog that takes the front 6 s after the click gives it back, also when a later step on this window has ended before."""
     user = small('Film', 'AppTest', 900, 80, 300, 200); given = lambda: next(wire for wire in WIRES if wire.who == 'engine').calls().get('engine: NtUserSetForegroundWindow', 0)
     B = 'Blocks test'; p = Program('net blocks', 'plain', at=net('app_blocks')); comes(user.h); before, more = given(), is_front(user, 180); code, out, _ = ui(B, '--click', 'New Image', more=more); ended = time.time(); yield code, f'the click: exit {code}: {out[-300:]}'
-    code, out, _ = ui(B, '--look', '--click', '300,200', more=more); yield '"300,200" was sent' not in out, f'a click beside the buttons: exit {code}: {out[-300:]}'; time.sleep(max(0, ended + 6 - time.time())); comes(window('New document'), 180); yield 'invoke done' in p.heard() or given() - before != 1, f'given back {given() - before} times, heard {p.all()}'
+    code, out, _ = ui(B, '--look', '--click', '300,200', more=more); yield '"300,200" was sent' not in out, f'a click beside the buttons: exit {code}: {out[-300:]}'; time.sleep(max(0, ended + 6 - time.time())); comes(window('New document'), 180); yield 'invoke done' in p.heard() or given() - before not in (1, 2), f'given back {given() - before} times, heard {p.all()}'
 
 @review
 def click_never_answered():
@@ -1234,6 +1260,9 @@ keys('enter_tree', 'forms', '--key', 'South', 'enter', want={'open': 'South'}, n
 keys('shortcut', 'forms', '--key', 'page', 'ctrl+s', want={'menu': '&Save'}, out=['clicked "File > Save" in the menu'])
 keys('function', 'forms', '--key', 'Files', 'F5', want={'menu': 'Refresh'})
 keys('unknown', 'forms', '--key', 'page', 'ctrl+q', code=1, never=['menu', 'strip'], out=['no menu entry that is known has the keys "ctrl+q"', 'offhandy hands'])
+case('keys_usual_forms', 'net forms usual', [N, '--key', 'page', 'ctrl+z'], code=1, out=['so nothing was sent. Perhaps you mean Button "Undo last"'])
+case('keys_usual_wpf', 'net wpf small usual', [P, '--key', 'page', 'ctrl+c'], code=1, out=['so nothing was sent. Perhaps you mean Button "Copy row"'])
+case('keys_usual_not_near', 'net wpf small usual', [P, '--key', 'page', 'ctrl+a'], code=1, out=['so nothing was sent'], lacks=['Gallery'])  # it looks a little like "Select All"
 keys('strip', 'forms', '--click', 'Tools', '--key', 'page', 'ctrl+e', want={'strip': 'Export page'})
 keys('strip_closed', 'forms', '--key', 'page', 'ctrl+e', want={'strip': 'Export page'}, out=['clicked "Tools > Export page" in the menu'])
 keys('wpf_closed', 'wpf', '--key', 'Place', 'ctrl+s', want={'wpf menu': '_Save'}, out=['clicked "File > Save" in the menu'], never=['wpf place'])
@@ -1429,6 +1458,13 @@ def front_waits():
     for steps, key, v in (['--click', 'Apply'], 'Apply', 0), (['--key', 'Notes', 'end backspace'], 'Notes', 'ol'), (['--set', 'City', 'Rome'], 'City taken', 'Rome'):
         code, out, ms = ui(C, *steps, more=is_typing(p, 1000)); yield code or not 1500 < ms < 6000 or not wait(lambda: p.heard().get(key) == v, 1) or 'slow step' in out, f'{steps}: exit {code} after {ms} ms, {p.heard().get(key)}: {out[-300:]}'
     code, out, ms = ui(C, '--click', 'Enable cap', more=types_on(p)); yield code or p.heard().get('Enable cap') != 1, f'a box needs no pause: exit {code} after {ms} ms: {out[-300:]}'
+
+@review
+def front_number():
+    """The text cursor of the user is in a number field that tells its limits, and they type: the step waits for a pause, and without one it leaves their number alone. It needs no pause when their cursor is elsewhere."""
+    p = Page('app_page.html', 'app', A); ui(A, '--tap', 'Seats'); comes(p.h); code, out, ms = ui(A, '--set', 'Seats', '7', more=types_on(p)); time.sleep(.3); yield code != 1 or 'the user is typing in this program' not in out or 'seats' in p.heard(), f'they type on: exit {code} after {ms} ms, {p.heard()}: {out[-300:]}'
+    code, out, ms = ui(A, '--set', 'Seats', '7', more=is_typing(p, 1000)); time.sleep(.3); yield code or not 1500 < ms < 6000 or p.heard().get('seats') != '7', f'they pause: exit {code} after {ms} ms, {p.heard()}: {out[-300:]}'
+    ui(A, '--tap', 'Taker'); code, out, ms = ui(A, '--set', 'Seats', '9', more=types_on(p)); time.sleep(.3); yield code or p.heard().get('seats') != '9', f'they type elsewhere: exit {code} after {ms} ms, {p.heard()}: {out[-300:]}'
 
 @review
 def front_types_on():
@@ -1675,6 +1711,55 @@ def front_step():
     comes(user.h, 5); ok, code, out = brings('--open', R.BASE + 'events.html', '--front', its_window=lambda: next(iter(R.chrome_windows() - {small_one.h}), 0)); yield not ok or code or 'is in front of the user now' not in out, f'a page: exit {code}, {passed()}: {out[-400:]}'; ui('--close')
 
 @review
+def front_beside():
+    """--front puts its window beside the one that the user has in front. That one stays the active one, and gets its place back, also maximized, when the other one is minimized, but not when the user has moved it. Windows refuses the front itself here."""
+    start = calls(); user, other = small('Film', wide=u.GetSystemMetrics(0) - 160), small('Two'); state = lambda: (user.rect(), u.IsZoomed(w.HWND(user.h)))  # so wide that it reaches into the right part of every screen, else it need not move
+    def shares(show):
+        u.ShowWindow(w.HWND(user.h), show); u.ShowWindow(w.HWND(other.h), 4); u.SetWindowPos(w.HWND(other.h), None, 100, 100, 900, 600, 0x14); u.SendMessageW(w.HWND(user.h), FRONT, 0, 0); was = state(); n = len(user.all())
+        ui('Two', '--front', more=is_front(user, 5)); (left, top, right, bottom), zoomed = state(); return was, n, zoomed or right > other.rect()[0] or (top, bottom) != other.rect()[1::2]
+    for show in 3, 4:
+        was, n, wrong = shares(show); yield wrong, f'from {was}: the window of the user is at {state()}, the other one at {other.rect()}'
+        u.ShowWindow(w.HWND(other.h), 7); yield not wait(lambda: state() == was, 5), f'it went back to {state()}, not {was}'
+        yield ['WM_ACTIVATE', 0] in user.all()[n:] or not u.IsWindowEnabled(w.HWND(user.h)), f'from {was}: it was not the active one all the time: {user.all()[n:]}'
+    *_, wrong = shares(3); x, y, *_ = user.rect(); u.SetWindowPos(w.HWND(user.h), None, x + 100, y + 100, 0, 0, 0x15); there = state(); time.sleep(1.5); u.ShowWindow(w.HWND(other.h), 7); time.sleep(2.5); yield wrong or state() != there, f'the user moved it to {there}, and it went to {state()}'
+    u.ShowWindow(w.HWND(other.h), 4); u.SetWindowPos(w.HWND(other.h), None, 100, 100, 900, 600, 0x14); ui('Two', '--size', '800x500', more=is_front(user, 5)); before = other.rect(), state(); ui('Two', '--front', more=is_front(user, 5)); yield (other.rect(), state()) != before, f'after --size, --front changed {before} to {other.rect(), state()}'
+    alarm = alarms(start); yield alarm != {'engine: NtUserSetForegroundWindow': 4}, f'not one call for the front for each --front, and nothing else: {alarm}'
+
+@review
+def front_shares():
+    """On a screen that is split already, --front makes room for the window that the user has in front now. It shares the left part with one that the user sees there, and each gets its first place back. Windows refuses the front itself here."""
+    start = calls(); film, second, two, third = (small(title, wide=u.GetSystemMetrics(0) - 160) for title in ('Film', 'Second', 'Two', 'Third')); state = lambda p: (p.rect(), u.IsZoomed(w.HWND(p.h)))
+    def ahead(p, show):
+        u.ShowWindow(w.HWND(p.h), show); u.SendMessageW(w.HWND(p.h), FRONT, 0, 0)
+        for other in {film, second, two, third} - {p}: u.SetWindowPos(w.HWND(other.h), w.HWND(p.h), 0, 0, 0, 0, 0x13)  # behind it: Windows does not always let it come above them
+    def shares(name, user): ui(name, '--front', more=is_front(user, 5)); return state(user)
+    def beside(p, other): (_, top, right, bottom), zoomed = state(p); return not zoomed and right <= other.rect()[0] and other.rect()[1] <= top < bottom <= other.rect()[3]
+    for p in second, third: u.ShowWindow(w.HWND(p.h), 7)
+    # the user sees the one on the left beside the one in front
+    ahead(film, 3); was = state(film); shares('Two', film); ahead(second, 4); u.SetWindowPos(w.HWND(second.h), None, two.rect()[0] + 60, 100, 700, 600, 0x14); stood = state(second); shares('Third', second)
+    yield not beside(second, third) or not beside(film, third) or second.rect()[3] > film.rect()[1], f'both in sight: they are at {state(second)} and {state(film)}, "Third" at {state(third)}'
+    for p in third, two: u.ShowWindow(w.HWND(p.h), 7)
+    yield not wait(lambda: (state(film), state(second)) == (was, stood), 5), f'they went back to {state(film)} and {state(second)}, not {was} and {stood}'
+    # the one in front hides it, so it stays as it is
+    ahead(film, 3); left = shares('Two', film); ahead(second, 3); shares('Third', second); yield not beside(second, third) or state(second) != left or state(film) != left, f'maximized: it is at {state(second)}, "Third" at {state(third)}, and the one behind it went from {left} to {state(film)}'
+    for p in third, two: u.ShowWindow(w.HWND(p.h), 7)
+    yield not wait(lambda: state(film) == state(second) == was, 5), f'they went back to {state(film)} and {state(second)}, not {was}'
+    # one that --front has brought is one of the user again when they have maximized it
+    u.ShowWindow(w.HWND(second.h), 7); ahead(film, 3); shares('Two', film); ahead(two, 3); shares('Third', two); yield not beside(two, third), f'"Two", maximized by the user, is at {state(two)}, "Third" at {state(third)}'
+    alarm = alarms(start); yield alarm != {'engine: NtUserSetForegroundWindow': 6}, f'not one call for the front for each --front, and nothing else: {alarm}'
+
+@review
+def side_beside():
+    """A page on the side screen stands beside a window of the user there, which gets its place back when the page has closed."""
+    user = small('Film'); url = R.BASE + 'events.html?case=beside'; state = lambda: (user.rect(), u.IsZoomed(w.HWND(user.h)))
+    def page(): r = w.RECT(); u.GetWindowRect(w.HWND(max(R.chrome_windows(), default=0)), ctypes.byref(r)); return r.left, r.top, r.right, r.bottom
+    code, out, _ = ui('--open', url, more=is_front(user)); usual = page(); ui('page', '--close', more=is_front(user)); yield code, out[-300:]
+    u.SetWindowPos(w.HWND(user.h), None, *usual[:2], 600, 400, 0x14); u.ShowWindow(w.HWND(user.h), 3); was = state()
+    code, out, _ = ui('--open', url, more=is_front(user)); (_, _, right, _), zoomed = state(); there = page(); yield code or zoomed or right > there[0], f'exit {code}, the window of the user is at {state()}, the page at {there}, alone at {usual}'
+    ui('--open', url, session='second', more=is_front(user)); yield page()[0] != there[0] or state()[0][2] != right, f'a second page is at {page()}, not at {there}'; ui('page', '--close', session='second', more=is_front(user)); time.sleep(1.5); yield state()[1], 'it went back while a page was still there'
+    ui('page', '--close', more=is_front(user)); yield not wait(lambda: state() == was, 5), f'it went back to {state()}, not {was}'
+
+@review
 def closes_window():
     """--close does what the X of a window does, waits for the end and says it. It never ends a program and never answers its question."""
     p = small('One'); gone = lambda p: not u.IsWindow(w.HWND(p.h)); ends = lambda p: p.p.poll() is not None
@@ -1784,22 +1869,22 @@ def user_is_away():
 
 @review
 def gives_front_back():
-    """An app that takes the front with an action, by the events that Windows sends for it: here is no real front window."""
+    """An app that takes the front with an action, by the events that Windows sends for it: here is no real front window. So when the app passes the front on, the engine can hear of that and still see the app there, and asks once more."""
     p, user = small('One'), small('Film', 'AppTest', 900, 80, 300, 200); given = lambda: next(wire for wire in WIRES if wire.who == 'engine').calls().get('engine: NtUserSetForegroundWindow', 0)
     def check(idle, pause=0):
         comes(user.h); before = given(); ui('One', '--click', 'Headset', more=is_front(p, idle)); time.sleep(pause); comes(p.h, idle); return given() - before
-    n = check(180); yield n != 1, f'the user watched a film, and got the front back {n} times'
+    n = check(180); yield n not in (1, 2), f'the user watched a film, and got the front back {n} times'
     yield p.heard().get('front to') != user.h, f'Windows refuses it to the engine, and the app was asked to give the front to {p.heard().get("front to")}, not to {user.h}'
     other = small('Other', 'AppTest', 500, 500, 300, 200); comes(user.h); comes(other.h, real=False); ui('One', '--click', 'Headset', more=is_front(p, 180)); comes(p.h, 180); yield p.heard().get('front to') != user.h, 'it went to a window that had only tried to come to the front'
     n = check(0); yield n, 'the user went there with a click, and lost it'
     for key, want, words in (False, 0, 'the user went there after a step, and lost it'), (True, 1, 'an app pressed a key itself to take the front from a user who types, and kept it'):
-        comes(user.h); before = given(); code, out, _ = ui('One', '--click', 'Headset', more=is_front(user)); comes(p.h, key=key); yield code or given() - before != want, f'{words}: exit {code}, back {given() - before} times'
+        comes(user.h); before = given(); code, out, _ = ui('One', '--click', 'Headset', more=is_front(user)); comes(p.h, key=key); yield code or (given() > before) != want, f'{words}: exit {code}, back {given() - before} times'
     two = Program('both'); second = two.heard()['window']; desk = small('Desk', 'Progman')
     for was, new, idle, want, words in (user, second, 1, 0, 'a second after a click of the user another window of the app came, and they lost it'), (user, second, 180, 1, 'nobody was there, and another window of the app kept the front'), (user, two.h, 1, 1, 'the window of the job kept the front'), (desk, second, 1, 1, 'from the desktop another window of the app kept the front'):
         for _ in range(3):
             comes(was.h); before = given(); code, out, _ = ui(C, '--click', 'Apply', more=is_front(was, idle)); ended = time.time(); time.sleep(1.2); comes(new, idle)
             if time.time() - ended < 3: break  # the engine watches for 3 s after a step, and a busy PC can need longer for this
-        yield code or given() - before != want, f'{words}: exit {code}, back {given() - before} times'
+        yield code or (given() > before) != want, f'{words}: exit {code}, back {given() - before} times'
     for back in False, True:  # the app is busy for 3 s
         comes(user.h); ui('One', '--click', 'Headset', more=is_front(user, 180)); told = lambda: sum(what == 'front to' for what, _ in p.all()); before = told(); p.post(HANG, 3); comes(p.h, 180)
         if back: ui('nothing', '--list', session='other', more=is_front(p))
@@ -1808,12 +1893,28 @@ def gives_front_back():
     u.ShowWindow(w.HWND(user.h), 7); n = check(180); yield n, 'a minimized window got the front'
 
 @review
+def takes_front_again():
+    """Windows does not tell each time that a window has come to the front, and on a busy PC it tells it long before. So after such an event the engine looks itself for a while. It takes no window from a user who has gone there."""
+    p, two, other, user = small('One'), small('Two'), small('Other', 'AppTest', 500, 500, 300, 200), small('Film', 'AppTest', 900, 80, 300, 200); given = lambda: next(wire for wire in WIRES if wire.who == 'engine').calls().get('engine: NtUserSetForegroundWindow', 0)
+    def is_there(h, idle): ui('nothing', '--list', session='other', more=[f'--offhandy-front={h}', f'--offhandy-idle={idle}']); time.sleep(.3)  # and Windows does not tell
+    def steps(*names): return [out[-200:] for name in names for code, out, _ in [ui(name, '--click', 'Headset', more=is_front(user, 180))] if code]
+    for real, words in (True, 'it took the front a second time'), (False, 'it came long after the event for it'):
+        for idle, want, end in (180, True, 'and kept it'), (0, False, 'by a click of the user, and they lost it'):
+            comes(user.h, 180); wrong = steps('One'); comes(p.h, 180, real)
+            if real: comes(user.h, 180)
+            before = given(); is_there(p.h, idle); yield wrong or (given() > before) != want, f'{words}, {end}: {wrong}, back {given() - before} times'
+    for late, whose in (other, 'their own'), (p, 'the job'):
+        comes(user.h, 180); wrong = steps('One', 'Two'); is_there(user.h, 0); comes(late.h, real=False); is_there(late.h, 0); comes(two.h, 180); to = two.heard().get('front to')
+        yield wrong or to != late.h, f'the user had clicked on a window of {whose}, which came long after the event for it, and then the front went to {to}, not to {late.h}: {wrong}'
+    new = small('New one'); is_there(user.h, 0); comes(new.h, real=False); wrong = steps('New one'); before = given(); is_there(new.h, 1); yield wrong or given() != before, f'the user had clicked on a window, a step began there before it came, and they lost it: {wrong}'
+
+@review
 def own_window_of_the_user():
     """In Offhandy's own Chrome, a window that the user opens may need longer than half a second. One that the steps bring to the front goes back."""
     user, desk = small('Film', 'AppTest', 900, 80, 300, 200), small('Desk', 'Progman'); given = lambda: next(wire for wire in WIRES if wire.who == 'engine').calls().get('engine: NtUserSetForegroundWindow', 0)
     before = R.chrome_windows(); code, out, _ = ui('--open', R.BASE + 'hard.html?case=own', more=is_front(user)); yield code, out[-300:]; h = (R.chrome_windows() - before).pop()
     for was, idle, pause, want, words in (user, 1, 1.5, 0, 'the user opened a window a second ago, and lost it'), (user, 3, 1.5, 1, 'the last input was before the steps, and the window kept the front'), (user, 5, 7, 0, 'the user opened a window long after the steps, and lost it'), (user, 60, 0, 1, 'nobody was there, and the window kept the front'), (desk, 1, 1.5, 1, 'from the desktop the window kept the front'):
-        time.sleep(3.2); comes(was.h); n = given(); code, out, _ = ui('page', '--set', 'Newsletter', 'on', more=is_front(was, idle)); time.sleep(pause); comes(h, idle); yield code or given() - n != want, f'{words}: exit {code}, back {given() - n} times: {out[-200:]}'
+        time.sleep(3.2); comes(was.h); n = given(); code, out, _ = ui('page', '--set', 'Newsletter', 'on', more=is_front(was, idle)); time.sleep(pause); comes(h, idle); yield code or (given() > n) != want, f'{words}: exit {code}, back {given() - n} times: {out[-200:]}'
 
 @review
 def gives_the_desktop_back():
@@ -2036,7 +2137,7 @@ def chrome_user_tab_away():
 @review
 def chrome_user_tab_stayed():
     """The same, but their window was in front already when the job opened its next address there, so Windows does not tell again that they are in it."""
-    users(); h, wrong, why = opened(R.BASE + 'events.html'); yield wrong, why
+    users(); h, wrong, why = opened(R.BASE + 'events.html'); yield wrong, why; time.sleep(3.2)  # so long the engine takes a window that comes by itself for one that has taken the front
     code, out, _ = chrome('--open', R.BASE + 'tabs.html', front=h, idle=300); yield code or 'in the same window' not in out, f'exit {code}: {out[-300:]}'; tab_behind(h); time.sleep(1)
     code, out, _ = chrome('--click', 'Go on here', '--wait', 'keeper', '5'); yield code or 'Test keeper' not in text(u.GetWindowTextW, h), f'exit {code}: {out[-300:]}'; time.sleep(1)
     ui('--close'); yield gone(h, 5), 'it has closed with the tab of the user'; u.PostMessageW(w.HWND(h), CLOSE, 0, 0)
@@ -2109,14 +2210,17 @@ def chrome_front_back():
 
 @review
 def chrome_password():
-    """Password fields and pages for signing in are for the user."""
+    """Password fields are for the user, also in a frame. The other fields of a page for signing in are like all fields."""
     users(); h, wrong, why = opened(R.BASE + 'more.html?case=chrome'); yield wrong, why; code, out, _ = chrome('--set', 'Password', 'x'); yield code != 1 or 'REFUSED' not in out or 'ask the user' not in out or 'password' in told('chrome'), f'exit {code}: {out[-300:]}'
     code, out, _ = chrome('--open', R.BASE + 'login.html'); yield code or 'ask the user' not in out, f'exit {code}: {out[-300:]}'
     code, out, _ = chrome('--open', R.BASE + 'login.html#part'); yield code or not wait(lambda: 'Test login #part' in text(u.GetWindowTextW, h), 1), f'only the part after the # is new: exit {code}: {out[-300:]}'
-    for step in '--set', '--type', '--enter': code, out, _ = chrome(step, 'E-mail', 'x'); yield code != 1 or 'REFUSED' not in out, f'{step}: exit {code}: {out[-300:]}'
-    yield 'Edit "E-mail" =' in chrome('--list', 'E-mail')[1], 'the name was filled in'
+    for step in '--type', '--enter', '--set':
+        code, out, _ = chrome(step, 'E-mail', 'ada'); yield code, f'{step}: exit {code}: {out[-300:]}'
+        code, out, _ = chrome(step, 'Password', 'x'); yield code != 1 or 'REFUSED' not in out, f'{step} in the password field: exit {code}: {out[-300:]}'
+    yield 'Edit "E-mail" = "ada"' not in chrome('--list', 'E-mail')[1], 'the name was not filled in'
     code, out, _ = chrome('--open', R.BASE + 'around', '--set', 'Search', 'shoes'); yield code, f'beside a frame for signing in: exit {code}: {out[-300:]}'
-    for step in '--set', '--type': code, out, _ = chrome(step, 'E-mail', 'x'); yield code != 1 or 'REFUSED' not in out, f'{step} in a frame for signing in: exit {code}: {out[-300:]}'
+    code, out, _ = chrome('--set', 'E-mail', 'ada'); yield code, f'in a frame for signing in: exit {code}: {out[-300:]}'
+    for step in '--set', '--type': code, out, _ = chrome(step, 'Password', 'x'); yield code != 1 or 'REFUSED' not in out, f'{step} in the password field of a frame: exit {code}: {out[-300:]}'
     ui('--close'); yield not gone(h), 'it did not close'
 
 @review
@@ -2130,12 +2234,80 @@ def chrome_own_buttons():
 
 @review
 def chrome_sign_in_later():
-    """The page becomes one for signing in while the step waits for its field, and WINDOW is the title of such a page."""
+    """The page becomes one for signing in while the step waits for its field, and WINDOW is the title of such a page: only the password is refused."""
     users(); h, wrong, why = opened(R.BASE + 'app_page.html?case=chrome'); yield wrong, why
-    code, out, _ = chrome('--click', 'Sign in', '--set', 'E-mail', 'x'); yield code != 1 or 'REFUSED: this is a page for signing in' not in out or 'mail' in told('chrome'), f'exit {code}: {out[-300:]}'
+    code, out, _ = chrome('--click', 'Sign in', '--set', 'E-mail', 'x'); yield code or told('chrome').get('mail') != 'x', f'exit {code}: {out[-300:]}'
     chrome('--open', R.BASE + 'login.html')
-    for step in '--set', '--type', '--enter': code, out, _ = ui('Test login', step, 'E-mail', 'x'); yield code != 1 or 'REFUSED: this is a page for signing in' not in out, f'{step} by title: exit {code}: {out[-300:]}'
-    yield 'Edit "E-mail" =' in chrome('--list', 'E-mail')[1], 'the name was filled in'; ui('--close')
+    code, out, _ = ui('Test login', '--set', 'E-mail', 'x'); yield code, f'by title: exit {code}: {out[-300:]}'
+    for step in '--set', '--type', '--enter': code, out, _ = ui('Test login', step, 'Password', 'x'); yield code != 1 or 'REFUSED: this is a password field' not in out, f'{step} by title: exit {code}: {out[-300:]}'
+    ui('--close')
+
+@contextlib.contextmanager
+def beside():
+    """The user's Chrome with remote debugging. A test profile can only have it by a switch, and then Chrome asks nothing."""
+    for h in R.chrome_windows(): u.PostMessageW(w.HWND(h), 0x10, 0, 0)
+    chrome_ended(); FLAGS.append('--remote-debugging-port=0')
+    try: yield users()
+    finally:
+        FLAGS.clear()
+        for h in R.chrome_windows(): u.PostMessageW(w.HWND(h), 0x10, 0, 0)
+        chrome_ended()  # the next case needs one without it
+
+@review
+def chrome_beside():
+    """Remote debugging is on in the user's Chrome: a job works there while they type in another window of it. Their tabs are not named, their letters stay, and their Chrome goes on at the end."""
+    with beside() as p:
+        ui(M, '--tap', 'Long text'); thread = u.GetWindowThreadProcessId(w.HWND(p.h), None); before = R.chrome_windows(); typist = Typist(thread)
+        url = R.BASE + 'more.html?case=beside'; code, out, _ = chrome('--open', url, '--set', 'Amount', '5', '--list', 'Amount', front=p.h); yield code or f"opened {url} in a new window of the user's {THEIRS.title()}" not in out or '\nSpinner "Amount" = 5\n' not in out, f'exit {code}: {out[-400:]}'
+        new = R.chrome_windows() - before; yield len(new) != 1, f'{len(new)} new windows, not 1'
+        code, out, _ = chrome('--hover', 'Products', '--click', 'Hidden product', '--drag', 'Card A', 'Drop box', front=p.h); yield code or told('beside').get('hover') != 'one' or told('beside').get('drop') != 'card true', f'{told("beside")}: exit {code}: {out[-300:]}'
+        code, out, _ = chrome('--tab', 'nothing', front=p.h); yield code != 1 or 'case=beside' not in out or 'case=user' in out, f'a tab of the user is named: exit {code}: {out[-300:]}'
+        code, out, _ = ui('page', '--open', url); yield code or "of the user's" in out, f"Offhandy's own window beside it: exit {code}: {out[-300:]}"
+        code, out, _ = chrome('--list', front=p.h); yield code or 'Spinner "Amount" = 5' not in out, f'it does not go on in the window there: exit {code}: {out[-300:]}'  # the same page in the other window has 3
+        code, out, _ = chrome('--close', front=p.h); yield code or not wait(lambda: R.chrome_windows() == before, 5), f'--close: exit {code}, {len(R.chrome_windows())} windows: {out[-300:]}'
+        sent = typist.end(); long = one_more(thread, len(sent)); yield long != [len(sent) + 1] or typist.lost, f'{len(sent)} letters were typed, the field of the user has {long}, the focus moved in {typist.lost} looks'
+
+@review
+def chrome_beside_small():
+    """A small window that a page opens there is one of the job, and closes with it. A window that the user opens at the same time is not touched."""
+    with beside() as p:
+        before = R.chrome_windows(); code, out, _ = chrome('--open', R.BASE + 'traps.html?case=small', '--click', 'First popup', front=p.h); yield code, f'exit {code}: {out[-300:]}'
+        place = lambda: (r := w.RECT(), u.GetWindowRect(w.HWND(mine.h), ctypes.byref(r)))[0]; mine = Page('more.html', 'mine', M, bar=True); stood = bytes(place()); code, out, _ = chrome('--list', front=p.h); yield code or 'Second popup' not in out, f'the small window: exit {code}: {out[-300:]}'
+        yield bytes(place()) != stood, 'the window of the user has moved'
+        chrome('--close', front=p.h); yield not wait(lambda: R.chrome_windows() == before | {mine.h}, 5), f'{len(R.chrome_windows() - before)} windows more than before'
+
+@review
+def chrome_beside_two():
+    """Two sessions share one connection, and each has a window of its own."""
+    with beside() as p:
+        more = ['--user-data-dir=' + PROF, *FLAGS, f'--offhandy-front={p.h}', '--offhandy-idle=0']; runs = [Run(THEIRS, '--open', R.BASE + f'hard.html?case={s}', '--type', 'Post text', s * 60, session=s, more=more) for s in 'ab']; ends = [run.result() for run in runs]; time.sleep(.3)
+        for s, (code, out, _) in zip('ab', ends): yield code or told(s).get('editor') != s * 60, f'{s}: exit {code}, the page has {told(s).get("editor")}: {out[-300:]}'
+        yield len(R.chrome_windows()) != 3, f'{len(R.chrome_windows())} windows, not 3'
+        # the user opens a window while both type, and one of the jobs opens another one after that
+        R.LOG.clear(); runs = [Run(THEIRS, '--type', 'Post text', s * 900, session=s, more=more) for s in 'ab']; mine = Page('more.html', 'mine', M, bar=True); place = lambda: (r := w.RECT(), u.GetWindowRect(w.HWND(mine.h), ctypes.byref(r)))[0]; stood = bytes(place()); ends = [run.result() for run in runs]
+        ends.append(ui(THEIRS, '--new', R.BASE + 'more.html?case=a2', session='a', more=more)); yield any(code for code, *_ in ends), f'beside a new window of the user: {[(code, out[-300:]) for code, out, _ in ends]}'
+        yield bytes(place()) != stood, 'the window of the user has moved'
+        for s in 'ab': ui('--close', session=s)
+        yield not wait(lambda: R.chrome_windows() == {p.h, mine.h}, 5), 'a window stays, or one of the user has gone'
+
+@review
+def chrome_beside_leaves():
+    """The job leaves a page that would ask "Leave site?", by an address, by --reload and at the end: nothing asks and the user keeps the keyboard."""
+    with beside() as p:
+        thread = u.GetWindowThreadProcessId(w.HWND(p.h), None); ui(M, '--tap', 'Long text'); before = R.chrome_windows(); typist = Typist(thread); dirty = R.BASE + 'hard.html?case=leaves', '--type', 'Guarded note', 'dirty'
+        for more in ['--open', R.BASE + 'more.html?case=leaves'], ['--reload'], []:
+            code, out, _ = chrome('--open', *dirty, *more, front=p.h); yield code or 'Leave site' in out, f'{more}: exit {code}: {out[-300:]}'
+        code, out, _ = chrome('--close', front=p.h); yield code or not wait(lambda: R.chrome_windows() == before, 5), f'--close: exit {code}, {len(R.chrome_windows())} windows: {out[-300:]}'
+        sent = typist.end(); yield typist.lost, f'the focus moved in {typist.lost} looks at {len(sent)} letters'
+
+@review
+def chrome_beside_question():
+    """Chrome can answer a question of the page with Cancel by itself there. Then the step has not worked, and says so."""
+    with beside() as p:
+        code, out, _ = chrome('--open', R.BASE + 'traps.html?case=question', '--click', 'Risky box', front=p.h); time.sleep(.3); asked = told('question').get('asked')
+        yield asked is False and (code != 1 or 'with Cancel by itself' not in out), f'canceled, but exit {code}: {out[-300:]}'
+        yield asked is None and 'Are you sure?' not in out, f'the question is open, and nothing says so: exit {code}: {out[-300:]}'
+        chrome('--close', front=p.h)
 
 @review
 def chrome_two():
@@ -2194,7 +2366,7 @@ def edge_form():
         code, out, _ = edge('--open', address, '--list', 'Test'); yield code or f'opened {address} in the same window' not in out or f'= "{address.split("#")[0]}' not in out, f'{address}: exit {code}: {out[-300:]}'
     code, out, _ = edge('--set', 'Amount', '5'); time.sleep(.3); yield code or told('again').get('num') != '5', f'exit {code}: {out[-300:]}'; yield R.chrome_windows() != {h}, f'the windows are {R.chrome_windows()}'
     code, out, _ = edge('--note', 'Edge job: --click X'); yield code or 'note about 127.0.0.1 saved' not in out, out; code, out, _ = edge('--open', 'http://127.0.0.1:1/'); yield code != 1 or 'Edge did not load' not in out or 'shows an error page' not in out, f'exit {code}: {out[-200:]}'
-    code, out, _ = edge('--open', R.BASE + 'login.html', '--type', 'E-mail', 'x'); yield code != 1 or 'REFUSED' not in out or 'go on with edge' not in out, f'exit {code}: {out[-300:]}'
+    code, out, _ = edge('--open', R.BASE + 'login.html', '--type', 'Password', 'x'); yield code != 1 or 'REFUSED' not in out or 'go on with edge' not in out, f'exit {code}: {out[-300:]}'
     ui('--close'); yield not gone(h), 'it did not close'; code, out, _ = edge('--list'); yield code != 1 or 'start with edge --open URL' not in out, out; yield from cold()
 
 @review
