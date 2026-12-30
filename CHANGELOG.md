@@ -2,6 +2,10 @@
 
 The versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version can change commands.
 
+## Unreleased
+
+- `--open` with the address of a file says at once where the file is saved, or that its download broke off. On a fast PC only the next command said it.
+
 ## 0.2.0
 
 - In your own Chrome, Edge or Brave it can now work while you use that browser, with all the steps of its own browser. Switch on remote debugging once in `chrome://inspect/#remote-debugging`, and press Allow when the browser asks. [SECURITY.md](SECURITY.md#your-own-edge-chrome-and-brave) says what that opens.
