@@ -11,8 +11,8 @@
       "category": "automation",
       "source": {
         "source": "archive",
-        "url": "https://github.com/toobi-jpg/offhandy/releases/download/v0.1.0/offhandy-0.1.0-windows-x64.zip",
-        "sha256": "92f0c90e11896c137955fc8028d8f09d5f7fc6160727ab17923d317daea6014d"
+        "url": "https://github.com/toobi-jpg/offhandy/releases/download/v0.2.0/offhandy-0.2.0-windows-x64.zip",
+        "sha256": "fb2ed123dc31dd3545b56863b344f379e8fc6a9e67eaf231500f639c664101ab"
       }
     }
   ]
