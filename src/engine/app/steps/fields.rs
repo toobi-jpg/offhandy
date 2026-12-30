@@ -252,6 +252,9 @@ impl App<'_, '_> {
                 return fail(format!("FAILED: {} takes a number, not \"{value}\"", c.quoted()));
             };
             wanted = number_text(number);
+            if here && self.focused(&c) {
+                self.free(c.window)?; // the user can be typing a number there
+            }
             self.use_pattern(&c, UIA_RangeValuePatternId, true, move |p: IUIAutomationRangeValuePattern| unsafe { p.SetValue(number) })?;
         } else if c.kind == "RadioButton" {
             if norm(value) != norm(&c.name) && !self.on_or_off(&c, value)? {
@@ -405,14 +408,11 @@ impl App<'_, '_> {
         self.activate_focus(window)
     }
 
-    /// Refuses a password field and a page for signing in. The page can have become one while the step waited for its field, and a frame in it is a
-    /// page too.
-    fn may_fill(&mut self, c: &Control) -> Result<(), Stop> {
+    fn may_fill(&self, c: &Control) -> Result<(), Stop> {
         if c.secret() {
             return fail("REFUSED: this is a password field");
         }
-        self.no_sign_in("set")?;
-        self.no_sign_in_around(c)
+        Ok(())
     }
 
     /// Types into the control that has the focus, where its text cursor stands.

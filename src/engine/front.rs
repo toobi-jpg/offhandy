@@ -1,6 +1,6 @@
 //! --front: the only step that brings a window to the front, because the user has asked to see it. Never into their typing or over a film.
 
-use crate::engine::app::desk::{owner, title};
+use crate::engine::app::desk::{is_sized, owner, title};
 use crate::engine::run::{fail, Run, Stop};
 use crate::engine::text::quote;
 use crate::engine::{watch, win};
@@ -30,8 +30,10 @@ impl Run<'_> {
             }
             sleep(Duration::from_millis(20));
         }
+        // else it would lose the size that the job has given it
+        let beside = !is_sized(owner(window), &self.caller.session);
         // a dialog that the window waits for comes with it
-        if !watch::bring(unsafe { GetLastActivePopup(window as HWND) } as isize) {
+        if !watch::bring(unsafe { GetLastActivePopup(window as HWND) } as isize, beside) {
             return fail(format!("FAILED: Windows did not bring {name} to the front. Ask the user to click it in the taskbar"));
         }
         self.say(&format!("{} is in front of the user now", quote(&title(window), 200))); // a page can have got its title meanwhile

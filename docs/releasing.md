@@ -55,7 +55,7 @@ gh api -X PUT $repo/actions/permissions -F enabled=true -f allowed_actions=all -
 GitHub's own search looks only at the name, the description and the topics, not at the README. The description is also the title of the page in other search engines:
 
 ```powershell
-gh repo edit toobi-jpg/offhandy --description "Background computer use for Windows. Claude Code, Codex, Antigravity and other MCP clients use websites and desktop apps while you keep your mouse and keyboard. A free, open-source alternative to built-in computer use and OpenAI Skydive." --add-topic "computer-use,computer-use-agent,ai-agents,mcp,mcp-server,claude-code,claude-code-plugin,agent-skills,codex,antigravity,browser-automation,desktop-automation,windows-automation,ui-automation,windows,rust"
+gh repo edit toobi-jpg/offhandy --description "Faster, cheaper computer use for AI agents on Windows. Claude Code, Codex, Antigravity and other MCP clients click, type and fill in forms on websites and in desktop apps, in the background, while you keep working. On websites it needs 45% less time, 51% less money and 71% fewer tokens than the next best tool. Free and open source." --add-topic "computer-use,computer-use-agent,ai-agents,mcp,mcp-server,claude-code,claude-code-plugin,agent-skills,codex,antigravity,browser-automation,desktop-automation,windows-automation,ui-automation,windows,rust"
 ```
 
 The rest is in the settings of the repository:

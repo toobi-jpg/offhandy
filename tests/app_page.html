@@ -30,6 +30,8 @@ const finish=()=>[...orders.children].forEach((row,i)=>{ row.children[0].hidden=
 <input aria-label="Search products" oninput="st('search',this.value)" onkeydown="if(event.key==='Enter') st('searched',this.value)"> <a href="#link" onclick="st('link')">Search</a>
 <input role="combobox" aria-label="Town" aria-expanded="false" id="town" onkeydown="if(event.key==='Enter') st('town',this.value)"><input aria-label="Digits only" oninput="this.value=this.value.replace(/\D/g,'')">
 <script>let typed=0; town.oninput=()=>{ if(++typed===3) town.value=town.value.slice(2); };</script>
+<!-- a number field that tells its limits -->
+<input type="number" min="1" max="20" value="2" aria-label="Seats" oninput="st('seats',this.value)">
 <!-- fields that lose the focus to another one while someone types -->
 <textarea aria-label="Comment" oninput="setTimeout(()=>taker.focus(),20)"></textarea><input id="taker" aria-label="Taker" oninput="st('taken',this.value.length)" onkeydown="if(event.key==='Enter') st('taken Enter')">
 <textarea aria-label="Review" oninput="setTimeout(()=>word.focus(),20)"></textarea><textarea aria-label="Busy review" oninput="if(this.value.length===5){ stand(1000); word.focus(); }" onkeydown="if(event.key==='Tab') stand(500)"></textarea>

@@ -2,6 +2,25 @@
 
 The versions follow [Semantic Versioning](https://semver.org). Before 1.0, a new minor version can change commands.
 
+## 0.2.0
+
+- In your own Chrome, Edge or Brave it can now work while you use that browser, with all the steps of its own browser. Switch on remote debugging once in `chrome://inspect/#remote-debugging`, and press Allow when the browser asks. [SECURITY.md](SECURITY.md#your-own-edge-chrome-and-brave) says what that opens.
+- For a usual shortcut that only the real keyboard can press in an app, such as ctrl+c, the answer names the button that does the same.
+- The Settings of Windows no longer hang when they start while nobody uses the PC, and they no longer stay in front of your windows.
+- A file dialog that a step opens no longer stays in front of your windows when you are away from the PC.
+- You choose where it works: automatically, in the background, or in front where you can watch. The agent asks once, before its first job, and `offhandy config where` changes it. Say "in the background" in a request, and it counts for that job.
+- An app that you have minimized stays minimized while an agent works in it. It came up on the side screen, and your windows there moved.
+- `--set` waits while you type in a number field of the app in front. A field that tells Windows its limits was changed at once.
+- `--faults` and `--fixed` take 3 s and not 10 when the list is on a PC that is off.
+- In your own Chrome, Edge and Brave it now also types on sign-in pages. As in Offhandy's own browser, only the password fields are refused.
+- On a busy PC a step looks up to 60 s for a row in a long list, and not only 20 s, when the look will be at the end of the list by then.
+- `--sign-in` says that an open tab in Offhandy's browser is yours, also while another session works in an app. It blamed that session.
+- In Claude Code the steps stand in a bar above the prompt, and no longer in the chat. Click the bar to see them all. Its hand holds a cursor, and lets it go while Offhandy works. Red is only for a failure with which the job ended: when the agent found another way, the failed step is a quiet line.
+- The live view has the same new hand. It comes up behind the window with the cursor, opens when there is something to click, and takes the cursor back at the end.
+- When a step works in a menu or a dialog of an app, the one hand stays on the main window. A second one came up in the corner of the screen.
+- The live view no longer shows the card with the steps. `offhandy config steps on` brings it back.
+- When a window of a job would cover your windows on the side screen, or `--front` the one in front of you, the screen is split: yours go to the left part, and get their old place back when the window of the job has gone.
+
 ## 0.1.0
 
 The first public version.

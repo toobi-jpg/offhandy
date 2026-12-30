@@ -78,6 +78,8 @@ Some programs draw everything themselves (games, some launchers and media player
 2. When nothing has the name, the output has the picture: `offhandy "App" --click "Layers=640,200"` clicks at that place in it. From then on `--click "Layers"` is enough, also in later sessions, while the window looks the same there. Name only what always stands there, never a row. Without a name, `"640,200"` is a place too.
 3. When the app ignores the click, the step says that nothing has changed, or only that the menu has closed and `--look` shows no effect: try the shortcut that the menu shows, such as `--key page f9`. Else ask the user for `hands` (see [hands.md](hands.md)).
 
+A window that the user has minimized stays minimized: buttons, fields and menus work there too, but there is no picture, and some apps show and take less. Only when a step needs more, `--size restore` brings it up behind the other windows, and `--size minimize` puts it away again at the end.
+
 A minimized window of a store app can also show few controls. That is no fault of the app. A minimized window of Chrome, Edge or an app made like a browser (Electron) is refused: it would take the front from the user when it comes up. Ask the user to open it; it can stay behind others.
 
 ## What does not work in the background

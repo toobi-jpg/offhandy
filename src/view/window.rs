@@ -251,6 +251,17 @@ pub fn find(hwnd: HWND) -> Option<(Rect, Monitor)> {
     }
 }
 
+/// The main window of a menu or a dialog, when there is something of it to see. Some programs have an empty one.
+pub fn main(hwnd: HWND) -> HWND {
+    let main = HWND(owner(hwnd.0 as isize) as _);
+    let seen = find(main).is_some_and(|(frame, _)| frame.right - frame.left > 2 && frame.bottom - frame.top > 2);
+    if seen {
+        main
+    } else {
+        hwnd
+    }
+}
+
 /// Whether the user sees the title bar of this window, where the card goes.
 pub fn title_in_sight(hwnd: HWND, frame: Rect, s: f64) -> bool {
     let (y, right) = (frame.top + round(15.0 * s), frame.right - round(150.0 * s));

@@ -1,17 +1,20 @@
 //! One run of the client: its steps in order, what it says, and what the user sees of it.
 
+use crate::engine::app::browsers::{self, Browser};
+use crate::engine::app::remembered;
 use crate::engine::app::worked::{self, Used, Work};
-use crate::engine::app::{browsers, remembered};
-use crate::engine::args::{self, Job};
+use crate::engine::args::{self, Job, Where};
 use crate::engine::cdp::{Chrome, Fault};
 use crate::engine::faults::{self, Noticed};
 use crate::engine::page::{Acted, Control, Tree};
 use crate::engine::steps::{lines_of, Place};
 use crate::engine::tabs::{time, Page, CLOSE_AFTER, LASTS};
 use crate::engine::text::{cut, host_and_path, norm, nth, quote};
+use crate::engine::theirs::{door, Their};
 use crate::engine::wait::Old;
-use crate::engine::{app, clipboard, notes, pictures, watch, win};
+use crate::engine::{app, clipboard, notes, pictures, split, watch, win};
 use crate::hands::Hands;
+use crate::name;
 use crate::settings;
 use serde_json::{json, Value};
 use std::cell::{Cell, RefCell};
@@ -32,6 +35,8 @@ pub struct Engine {
     pub home: PathBuf,
     pub downloads: PathBuf,
     pub chrome: Mutex<Option<Arc<Chrome>>>,
+    /// The browsers of the user, in the order of `BROWSERS`.
+    pub theirs: [Their; 3],
     /// The normal Chrome in which the user signs in.
     pub sign_in: Mutex<Option<OwnedHandle>>,
     pub opening: Mutex<()>,
@@ -50,6 +55,8 @@ pub struct Session {
     /// The windows in which the live view showed steps of this job.
     shown: Vec<isize>,
     pub pages: Vec<Page>,
+    /// The pages in the browsers of the user, by WINDOW, and what `moved` is there. See `turn_to`.
+    pub theirs: HashMap<&'static str, (Vec<Page>, bool)>,
     /// The controls that have a number, for --click @12: a number stays the same for as long as the page keeps the control.
     pub numbers: Vec<((Arc<str>, i64), String)>,
     /// Where they stood when the output named them.
@@ -63,6 +70,8 @@ pub struct Session {
     /// What became of its downloads after the last run. The next one says it.
     pub news: Vec<String>,
     pub app: app::Kept,
+    /// --where counts until the job is done.
+    place: Option<Where>,
     /// What this job has done in each app, by its heading in the notes.
     pub work: HashMap<String, Work>,
 }
@@ -94,6 +103,7 @@ impl From<Fault> for Stop {
                 Stop::Fail("FAILED: Chrome did not confirm that no file dialog of Windows can open, so the step sent nothing".into())
             }
             Fault::Closed => Stop::Fail("FAILED: Offhandy's Chrome has ended; start again with --open URL".into()),
+            Fault::Parted => Stop::Fail("FAILED: the connection to the user's browser has ended: they have closed it, or switched off remote debugging. Its page is not known any more, so begin again with --open URL after the name of the browser".into()),
         }
     }
 }
@@ -131,6 +141,8 @@ pub struct Run<'a> {
     pub session: &'a mut Session,
     pub caller: &'a Caller<'a>,
     pub chrome: Option<Arc<Chrome>>,
+    /// The browser of the user in which this run works over DevTools.
+    pub theirs: Option<&'static Browser>,
     pub more: Vec<String>,
     pub acted: Option<Acted>,
     /// When the last action on the page began.
@@ -174,7 +186,7 @@ pub struct Run<'a> {
     /// The state of the clipboard before the first action, when a --clipboard after it shows what the actions have copied.
     pub copied: Option<u32>,
     /// Why --every does not look again when this look has failed.
-    ends: Option<&'static str>,
+    pub ends: Option<&'static str>,
     /// The number of the steps up to the last one that has clicked or typed. No later look of --every does them again.
     behind: usize,
     /// Tells the page that this run with --every looks at from those of other runs.
@@ -184,8 +196,11 @@ pub struct Run<'a> {
     /// The lines of a look of --every, which only the last look says.
     pub lines: Option<Vec<String>>,
     pub visible: bool,
-    /// The user has not switched off the frame and the steps.
+    pub place: Where,
+    /// The user has not switched off the live view.
     pub view: bool,
+    /// It has a card with the steps.
+    pub listed: bool,
     /// Set while the run works in the windows of an app.
     pub app: Option<app::State>,
     /// The app that --start has opened or found. The next looks of --every go on in it and start nothing again.
@@ -206,6 +221,36 @@ const LOOKS: [&str; 6] = ["list", "read", "look", "save", "wait", "gone"];
 /// They go to another page.
 pub const LOADS: [&str; 6] = ["open", "new", "back", "forward", "reload", "tab"];
 const CHANGED: &str = "this look can have changed something";
+
+/// So long after its last run a job is over, also without --done: the next one can come from another request of the user.
+const OVER: Duration = Duration::from_secs(600);
+
+const ASK: &str = "ASK THE USER FIRST: nothing was done yet, because they have not chosen where Offhandy works. Ask them now, once, with your \
+     question tool if you have one: \"Where should Offhandy work?\"\n\
+     - Auto (Recommended): minimized apps stay minimized, other windows go to the side screen, where you can watch\n\
+     - Background: nothing on your screens moves\n\
+     - In front: the window comes up where you see it, and your keyboard stays yours\n\
+     Save the answer with offhandy config where auto (or background, front), in the tool as \"config\", \"where\", \"auto\". Then run the same \
+     steps again. When nobody can answer now, as in a scheduled job or a subagent, do not ask: run them again, and auto counts this time";
+
+/// Whether the user is to choose first. Each conversation hears it once, also when agents with --as work there, and only before a window can move.
+fn asks_where(caller: &Caller, job: &Job, session: &Mutex<Session>) -> bool {
+    static ASKED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    let moves = job.steps.iter().any(|(step, _)| ACTIONS.contains(step) || matches!(*step, "open" | "new" | "start"));
+    let off = name::TEST_HOOKS && !caller.chrome.iter().any(|a| a == "--offhandy-asks"); // the tests have no user
+    if !moves || off || caller.session.is_empty() || job.place.is_some() || settings::is_chosen("where") {
+        return false;
+    }
+    if session.lock().unwrap_or_else(|e| e.into_inner()).place.is_some() {
+        return false;
+    }
+    let (conversation, mut asked) = (caller.session.split(' ').next().unwrap_or("").to_string(), ASKED.lock().unwrap());
+    let new = !asked.contains(&conversation);
+    if new {
+        asked.push(conversation);
+    }
+    new
+}
 
 fn next(engine: &Engine) -> u64 {
     engine.count.fetch_add(1, Ordering::Relaxed)
@@ -245,10 +290,26 @@ pub fn work(
         (window as isize, test("--offhandy-idle=").unwrap_or(0), test("--offhandy-key=").is_some(), typed)
     });
     win::TEST_FULL.store(test("--offhandy-full=").is_some(), Ordering::SeqCst);
+    win::TEST_ONE.store(test("--offhandy-one-screen=").is_some(), Ordering::SeqCst);
+    if asks_where(caller, &job, session) {
+        return Err(ASK.into());
+    }
     let (mut old, mut started, mut copied, watch, mut watching) = (Old::default(), None, None, Arc::new(()), false);
     let mut one = |job: &Job, visible: bool, lines: Option<Vec<String>>| {
         let mut session = session.lock().unwrap_or_else(|e| e.into_inner());
         engine.busy.fetch_add(1, Ordering::SeqCst);
+        if session.last_run.is_some_and(|last| last.elapsed() > OVER) {
+            session.place = None;
+        }
+        session.place = job.place.or(session.place);
+        let place = session.place.or_else(|| Where::of(&settings::get("where"))).unwrap_or(Where::Auto);
+        *split::LAST.lock().unwrap() = place;
+        let there = there(engine, &session, caller, job);
+        let mut job = job.clone();
+        if let Some(browser) = there {
+            session.turn_to(browser);
+            job.window = Some("page".into()); // from here on all is as in Offhandy's Chrome
+        }
         // the next looks have a page for themselves: other runs can have opened theirs since then
         let others = watching.then(|| session.only_watched(&Arc::downgrade(&watch)));
         let mut run = Run {
@@ -256,6 +317,7 @@ pub fn work(
             session: &mut session,
             caller,
             chrome: None,
+            theirs: there,
             more: caller.chrome.iter().filter(|a| !a.starts_with("--offhandy-")).cloned().collect(),
             acted: None,
             since: Instant::now(),
@@ -285,19 +347,21 @@ pub fn work(
             beside: None,
             lines,
             visible: visible && !hidden,
+            place,
             view: visible && !hidden && settings::get("view") == "on",
+            listed: settings::get("steps") == "on",
             app: None,
             started: started.take(),
             job: format!("run {}", next(engine)).into(),
             step: 0,
         };
-        let result = run.run(job);
+        let result = run.run(&job);
         let failed = !matches!(result, Ok(()) | Err(Stop::NotYet(_)));
         // also when it fails before the first step, between two or after the last one, else the live view works on for ever at this window
         if (run.step > 0 || run.job.is_number()) && (failed || result.is_err() && run.lines.is_none()) {
             run.tell_view(json!({"op": "rest", "state": "stopped", "text": ""}));
         }
-        let (lines, ends, rest) = (run.lines.take(), run.ends.or((failed && run.behind > 0).then_some(CHANGED)), run.rest(job));
+        let (lines, ends, mut rest) = (run.lines.take(), run.ends.or((failed && run.behind > 0).then_some(CHANGED)), run.rest(&job));
         let beside = run.beside.take();
         (old, started, copied) = (run.old, run.started, run.copied);
         if !job.steps.is_empty() {
@@ -311,6 +375,13 @@ pub fn work(
         if let Some((at, others)) = others {
             let own = std::mem::replace(&mut session.pages, others);
             session.pages.splice(at..at, own);
+        }
+        if let Some(browser) = there {
+            session.turn_to(browser);
+            rest.window = Some(browser.window.into());
+        }
+        if result.is_ok() && (job.done || job.close) {
+            session.place = None;
         }
         session.last_run = Some(Instant::now());
         app::used(&caller.session);
@@ -374,7 +445,36 @@ pub fn work(
     }
 }
 
-const GONE: &str = "the caller has gone";
+/// The browser of the user in which this job works over DevTools: where its page is open, and for --open where remote debugging is on.
+fn there(engine: &Engine, session: &Session, caller: &Caller, job: &Job) -> Option<&'static Browser> {
+    let chosen = in_chosen(session, &caller.session, job);
+    let browser = browsers::browser(chosen.as_ref().unwrap_or(job).window.as_deref()?)?;
+    match job.steps.first() {
+        Some(("sign-in", _)) => None,
+        Some(("open" | "new", _)) => {
+            (engine.chrome_of(Some(browser)).is_some() || door(browser, &caller.chrome).is_some()).then_some(browser)
+        }
+        _ => (session.has_in(browser) && engine.chrome_of(Some(browser)).is_some()).then_some(browser),
+    }
+}
+
+/// The job by the setting `browser`: without a WINDOW --open works in that browser of the user, and "page" is then the window there. A
+/// session that has a page in Offhandy's own window goes on in that one, and "page" with an address always means that one.
+fn in_chosen(session: &Session, name: &str, job: &Job) -> Option<Job> {
+    let opens = job.steps.first().is_some_and(|(step, _)| matches!(*step, "open" | "new"));
+    let fits = match job.window.as_deref() {
+        None => opens && job.steps[0].0 == "open",
+        window => !opens && window == Some("page"),
+    };
+    if !fits || session.pages.iter().any(|page| page.close_at.is_none()) {
+        return None;
+    }
+    let browser = browsers::browser(&settings::get("browser"))?;
+    let there = opens || session.has_in(browser) || browsers::window_of(name, browser).is_some();
+    there.then(|| Job { window: Some(browser.window.into()), ..job.clone() })
+}
+
+pub const GONE: &str = "the caller has gone";
 pub const NOTHING_OPEN: &str =
     "note: this session has no page open, so nothing was closed. --close after the name of an app closes its window: offhandy \"Notepad\" --close";
 const NO_USE: &str = "the next look would be refused too";
@@ -405,6 +505,12 @@ impl Stop {
             Stop::Lost(why) => format!("FAILED: {why}"),
             Stop::Dialog => "FAILED: the page shows a dialog".into(),
         }
+    }
+}
+
+impl Session {
+    fn has_in(&self, browser: &Browser) -> bool {
+        self.theirs.get(browser.window).is_some_and(|(pages, _)| !pages.is_empty())
     }
 }
 
@@ -459,6 +565,7 @@ impl Run<'_> {
     fn tell_view(&self, mut message: Value) {
         if self.view {
             message["job"] = self.job.clone();
+            message["steps"] = self.listed.into();
             let _ = self.engine.view.send(message.to_string() + "\n");
         }
     }
@@ -689,20 +796,9 @@ impl Run<'_> {
 
     // ---------------------------------------------------------------- the run
 
-    /// The job by the setting `browser`: without a WINDOW --open works in that browser of the user, and "page" is then the window there. A
-    /// session that has a page in Offhandy's own window goes on in that one, and "page" with an address always means that one.
+    /// See the function with this name. A run over DevTools has been sent there already.
     fn in_chosen(&self, job: &Job) -> Option<Job> {
-        let opens = job.steps.first().is_some_and(|(step, _)| matches!(*step, "open" | "new"));
-        let fits = match job.window.as_deref() {
-            None => opens && job.steps[0].0 == "open",
-            window => !opens && window == Some("page"),
-        };
-        if !fits || self.session.pages.iter().any(|page| page.close_at.is_none()) {
-            return None;
-        }
-        let browser = browsers::browser(&settings::get("browser"))?;
-        let there = opens || browsers::window_of(&self.caller.session, browser).is_some();
-        there.then(|| Job { window: Some(browser.window.into()), ..job.clone() })
+        in_chosen(self.session, &self.caller.session, job).filter(|_| self.theirs.is_none())
     }
 
     fn run(&mut self, job: &Job) -> Result<(), Stop> {
@@ -789,7 +885,7 @@ impl Run<'_> {
             }
             return Ok(());
         }
-        self.chrome = self.engine.chrome.lock().unwrap().clone();
+        self.chrome = self.engine.chrome_of(self.theirs);
         let looked = !closes && steps.iter().all(|(step, _)| LOOKS.contains(step));
         // Part of a title is not enough for a step that changes something: it can be the name of an app that has closed.
         let known = window == "page" || self.chrome.is_some() && self.choose_page(window, opening || looked);
@@ -827,12 +923,15 @@ impl Run<'_> {
         }
         if self.page().is_some() {
             self.follow_tabs()?; // a page can open one after the run has ended
+            if let Some(why) = self.canceled() {
+                self.tell(&format!("note: after the last run {why}"));
+            }
         }
         // a later look of --every goes on in its own page and leaves this to the next run
         let watched = self.page().is_some_and(|page| page.watch.by(&self.watch));
         if !watched && std::mem::take(&mut self.session.moved) && self.page().is_some() && window == "page" && steps[0].0 != "new" {
             let now = quote(&self.ask_top("document.title"), 200);
-            let text = format!("the window of the last run has closed, and \"page\" means {now} now");
+            let text = format!("the window of the last run has closed, and \"{}\" means {now} now", self.called());
             if !looked {
                 return self.wrong(&format!("FAILED: {text}, so nothing was done"));
             }
@@ -840,7 +939,7 @@ impl Run<'_> {
         }
         if !opening {
             if self.page().is_none() {
-                return fail("FAILED: this session has no open page; start with --open URL");
+                return fail(format!("FAILED: this session has no open page; start with {}--open URL", self.prefix()));
             }
             self.show_window();
             if steps.iter().any(|(step, _)| ACTIONS.contains(step) || LOADS[2..].contains(step))
@@ -860,6 +959,12 @@ impl Run<'_> {
         if self.page().is_some() {
             if !learned && (result.is_err() || opening || looked) {
                 self.show_notes();
+            }
+            if let Some(browser) = self.theirs {
+                let secret = || self.tree().is_ok_and(|mut all| self.describe(&mut all).is_ok() && all.iter().any(|c| c.secret));
+                if browsers::is_sign_in(&self.ask_top("location.href")) || secret() {
+                    self.say(&browsers::wants_sign_in(browser));
+                }
             }
             let title = self.ask_top("document.title");
             if !title.is_empty() && title != first {
@@ -890,7 +995,7 @@ impl Run<'_> {
     fn end_job(&mut self, job: &Job, now: bool) {
         let own = job.every.is_some();
         let of_app = job.window.as_deref().is_some_and(|window| window != "page" && browsers::browser(window).is_none());
-        let had_page = !self.session.pages.is_empty();
+        let had_page = self.session.all_pages().next().is_some();
         self.session.noted.clear();
         self.session.moved = false;
         for window in std::mem::take(&mut self.session.shown) {
@@ -909,7 +1014,7 @@ impl Run<'_> {
         }
         let at = Instant::now() + if now { Duration::ZERO } else { time("CLOSE_AFTER", CLOSE_AFTER) };
         let ended = browsers::finish(|of, by, _| of == session && by.ends_with(watch, own), at);
-        if !own && (self.session.pages.iter().any(|page| page.watch.by_other(watch)) || browsers::looked_at(session, None, watch)) {
+        if !own && (self.session.all_pages().any(|page| page.watch.by_other(watch)) || browsers::looked_at(session, None, watch)) {
             self.say("note: a run with --every still looks at a window of this session, so that one stays open");
         }
         if now && !own && !of_app && job.steps.is_empty() && !had_page && ended.is_empty() {
@@ -1010,6 +1115,9 @@ impl Run<'_> {
                 sleep(Duration::from_millis(150)); // the page has replaced the control, and these can run twice
                 result = self.one(step, &values, steps, at == steps.len());
             }
+            if let Some(why) = self.canceled() {
+                result = fail(format!("FAILED: {why}"));
+            }
             self.notice(step, &values, result.as_ref().err());
             held = held.filter(|held| !self.tell_replaced(held));
             if let Err(stop) = result {
@@ -1078,6 +1186,9 @@ impl Run<'_> {
         if let Some(held) = &held {
             self.tell_replaced(held); // an app copies a moment after the click
         }
+        if let Some(why) = self.canceled() {
+            return fail(format!("FAILED: {why}"));
+        }
         self.say(&format!("{done} step{} in {:.1} s", if done > 1 { "s" } else { "" }, start.elapsed().as_secs_f64()));
         self.tell_view(json!({"op": "rest", "state": if job.done || job.close { "done" } else { "idle" }}));
         Ok(())
@@ -1093,7 +1204,9 @@ impl Run<'_> {
             if let Some(result) = self.app(|app| app.step(step, v, limit)) {
                 return result;
             }
-            watch::steps();
+            if self.theirs.is_none() {
+                watch::steps();
+            }
         }
         match step {
             "open" => self.open_page(&v[0], false, last),

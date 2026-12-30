@@ -12,10 +12,13 @@ mod notes;
 mod page;
 pub mod pictures;
 pub mod run;
+mod socket;
+mod split;
 mod steps;
 pub mod store;
 pub mod tabs;
 pub mod text;
+pub mod theirs;
 mod wait;
 pub mod watch;
 pub mod win;
@@ -83,6 +86,7 @@ fn serve(engine: &Engine, pipe: File, _busy: Busy) {
     let _ = (&pipe).write_all(format!("{}\n", json!({"exit": result.is_err() as i32})).as_bytes());
     if !hands::works(&engine.hands) {
         engine.tidy(); // a window that closes can ask something, in front of the one that hands works in
+        split::tidy();
     }
     drop(pipe); // the caller has its answer already, and the list can take long: others need the place
     if learns {
@@ -142,12 +146,16 @@ fn housekeeping(engine: &Engine, exe: &Path, first: Option<String>) {
         } else if !hands::works(&engine.hands) {
             engine.see_user(); // a long run of another session must not hide that they were there
         }
+        if !hands::works(&engine.hands) {
+            split::tidy();
+        }
         let idle = engine.last_run.lock().unwrap().elapsed();
         // a run with --every counts as busy also between two looks
         if (idle > Duration::from_secs(600) || new) && !hands::works(&engine.hands) && !Busy::any() && engine.close_all(new) && !Busy::any()
         {
             pictures::tidy(true); // the last question comes after it, because it can take long
             if !Busy::any() {
+                split::tidy(); // the last pages have just closed
                 process::exit(0);
             }
         }
@@ -166,6 +174,7 @@ pub fn main() {
         hands: Mutex::new(Hands::new()),
         home,
         chrome: Mutex::new(None),
+        theirs: Default::default(),
         sign_in: Mutex::new(None),
         opening: Mutex::new(()),
         sessions: Mutex::new(HashMap::new()),

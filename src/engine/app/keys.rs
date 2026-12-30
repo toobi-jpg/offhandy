@@ -30,6 +30,25 @@ pub const NO_KEYS: &str = "FAILED: keys do not work in this app; use --set and t
 /// The keys that scroll.
 pub const SCROLLS: [&str; 4] = ["pageup", "pagedown", "home", "end"];
 
+/// What these keys do in nearly every program, in the words of its buttons.
+const USUAL: [(&str, &str); 15] = [
+    ("ctrl+a", "Select All"),
+    ("ctrl+b", "Bold"),
+    ("ctrl+c", "Copy"),
+    ("ctrl+f", "Find"),
+    ("ctrl+h", "Replace"),
+    ("ctrl+i", "Italic"),
+    ("ctrl+n", "New"),
+    ("ctrl+o", "Open"),
+    ("ctrl+p", "Print"),
+    ("ctrl+s", "Save"),
+    ("ctrl+u", "Underline"),
+    ("ctrl+v", "Paste"),
+    ("ctrl+x", "Cut"),
+    ("ctrl+y", "Redo"),
+    ("ctrl+z", "Undo"),
+];
+
 /// The window in this one that hears the keys: the first one of WinUI, else itself.
 pub fn site_in(window: isize) -> isize {
     let site = wide(SITE.as_ref());
@@ -313,10 +332,17 @@ impl App<'_, '_> {
         match &paths[..] {
             [path] => self.menu(path),
             [] if function_key(keys).is_some() => Ok(false),
-            [] => fail(format!(
-                "FAILED: no menu entry that is known has the keys \"{keys}\", and {real}, so nothing was sent{}",
-                self.closed_menus()?
-            )),
+            [] => {
+                let usual = USUAL.iter().find(|(known, _)| sorted(known) == wanted);
+                // only one with these very words: "Gallery" would be the nearest one to "Select All"
+                let has = |c: &Control, word: &str| c.name.split(|l: char| !l.is_alphanumeric()).any(|own| own.eq_ignore_ascii_case(word));
+                let does = |name: &str, c: &Control| c.can_click() && name.split(' ').all(|word| has(c, word));
+                let mut hint = usual.map_or(Ok(String::new()), |(_, name)| self.nearest(name, &|c| does(name, c)))?;
+                if hint.is_empty() {
+                    hint = self.closed_menus()?;
+                }
+                fail(format!("FAILED: no menu entry that is known has the keys \"{keys}\", and {real}, so nothing was sent{hint}"))
+            }
             _ => fail(format!(
                 "FAILED: more than one menu entry has the keys \"{keys}\": \"{}\"; --click the right one",
                 paths.join("\", \"")

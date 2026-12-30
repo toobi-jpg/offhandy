@@ -17,7 +17,7 @@ claude plugin marketplace add toobi-jpg/offhandy
 claude plugin install offhandy@offhandy
 ```
 
-The first line needs Git for Windows. The plugin works in the next session. It brings the program, a tool with the name `offhandy`, a skill, an agent for `hands`, and a mod that shows the steps in the chat. Your Bash finds the command `offhandy` then, but a terminal of the user does not: run it for them.
+The first line needs Git for Windows. The plugin works in the next session. It brings the program, a tool with the name `offhandy`, a skill, an agent for `hands`, and a mod that shows the steps in a bar above the prompt. Your Bash finds the command `offhandy` then, but a terminal of the user does not: run it for them.
 
 **Codex and Antigravity:** download the zip of the [latest release](../../../releases/latest) and unpack it into a folder that stays. The folder `offhandy` that comes out of it is the plugin:
 

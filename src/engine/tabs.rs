@@ -1,16 +1,20 @@
-//! Offhandy's own Chrome and the windows of the sessions in it: opening, following new tabs, closing, signing in.
+//! Offhandy's own Chrome and the windows of the sessions in it: opening, following new tabs, closing, signing in. The windows in a browser of
+//! the user are opened, followed and closed here too, see theirs.rs.
 
-use crate::engine::app::browsers::{self, Own};
-use crate::engine::app::desk::{in_front, owner};
-use crate::engine::cdp::{self, user_data_dir, Chrome, Fault, State};
+use crate::engine::app::browsers::{self, Browser, Own, BROWSERS};
+use crate::engine::app::desk::{exists, in_front, owner};
+use crate::engine::args::Where;
+use crate::engine::cdp::{self, taken, user_data_dir, Chrome, Fault, State};
 use crate::engine::run::{fail, Engine, Run, Session, Stop};
+use crate::engine::split;
 use crate::engine::text::{norm, quote};
 use crate::engine::win::{self, Spot};
 use crate::name;
 use crate::start::start;
 use serde_json::{json, Value};
 use std::fs::{self, File};
-use std::mem::replace;
+use std::iter::once;
+use std::mem::{replace, swap};
 use std::os::windows::fs::OpenOptionsExt;
 use std::os::windows::io::AsRawHandle;
 use std::path::Path;
@@ -221,10 +225,13 @@ impl Engine {
         if front == 0 || !in_front(front) {
             return false;
         }
-        let chrome = self.chrome.lock().unwrap().clone();
-        let Some(chrome) = chrome.filter(|chrome| chrome.pid == win::process_of(front)) else { return false };
-        let page = chrome.windows.lock().unwrap().iter().find(|(window, _)| *window == front).and_then(|(_, page)| page.clone());
-        page.map(|page| chrome.visits.lock().unwrap().insert(page, Instant::now())).is_none()
+        let mut all = once(None).chain(BROWSERS.iter().map(Some)).filter_map(|browser| self.chrome_of(browser));
+        let Some(chrome) = all.find(|chrome| chrome.pid == win::process_of(front)) else { return false };
+        let known = chrome.windows.lock().unwrap().iter().find(|(window, _)| *window == front).map(|(_, page)| page.clone());
+        if known.is_none() && chrome.is_theirs() {
+            return false; // a window of their own
+        }
+        known.flatten().map(|page| chrome.visits.lock().unwrap().insert(page, Instant::now())).is_none()
     }
 
     /// Closes the pages whose time has come, and Chrome when no page is left and no download runs. Never a tab that the user opened. What a
@@ -240,18 +247,13 @@ impl Engine {
         if unknown {
             return; // the page of that window would take it along
         }
+        self.tidy_theirs(false);
         let mut slot = self.chrome.lock().unwrap();
         let Some(chrome) = slot.clone() else { return };
         let mut left = 0;
         for (_, session) in sessions {
             let Ok(mut session) = session.try_lock() else { return };
-            let (over, watched) = (session.over(), session.pages.iter().any(|page| page.watch.by_other(&Weak::new())));
-            // one that stays gets no closing time, because the next run would take that for a --done
-            for page in session.pages.iter_mut().filter(|page| over[usize::from(page.used)] && !watched && !page.is_theirs(&chrome)) {
-                page.close_at.get_or_insert_with(Instant::now);
-            }
-            session.close_pages(&chrome, false);
-            left += session.pages.len();
+            left += usize::from(session.close_over(&chrome, false));
         }
         let (closed, unused, downloading) = {
             let state = chrome.state();
@@ -281,7 +283,7 @@ impl Engine {
             }
         }
         self.tidy();
-        self.chrome.lock().unwrap().is_none() && browsers::none_left()
+        self.tidy_theirs(now) && self.chrome.lock().unwrap().is_none() && browsers::none_left()
     }
 }
 
@@ -298,6 +300,34 @@ impl Session {
     /// in which they have clicked or typed.
     fn over(&self) -> [bool; 2] {
         [time("SESSION_LASTS", LASTS), time("SESSION_WAITS", WAITS)].map(|lasts| self.last_run.is_some_and(|end| end.elapsed() > lasts))
+    }
+
+    /// Exchanges the pages in Offhandy's Chrome with those in this browser of the user. Everything works with `pages`, so a run there does this first,
+    /// and once more at its end.
+    pub fn turn_to(&mut self, browser: &Browser) {
+        let (pages, moved) = self.theirs.entry(browser.window).or_default();
+        swap(pages, &mut self.pages);
+        swap(moved, &mut self.moved);
+    }
+
+    /// The pages in all browsers.
+    pub fn all_pages(&self) -> impl Iterator<Item = &Page> {
+        self.pages.iter().chain(self.theirs.values().flat_map(|(pages, _)| pages))
+    }
+
+    /// Closes the finished pages, and those of a session that nobody goes on with. `now`: all of them. Returns whether one is left, without those
+    /// that `now` leaves to the user.
+    pub fn close_over(&mut self, chrome: &Chrome, now: bool) -> bool {
+        let (over, watched) = (self.over(), self.pages.iter().any(|page| page.watch.by_other(&Weak::new())));
+        // one that stays gets no closing time, because the next run would take that for a --done
+        for page in self.pages.iter_mut().filter(|page| now || over[usize::from(page.used)] && !watched && !page.is_theirs(chrome)) {
+            page.close_at.get_or_insert_with(Instant::now);
+            if now {
+                page.close_at = Some(Instant::now());
+            }
+        }
+        self.close_pages(chrome, false);
+        self.pages.iter().any(|page| !now || !page.is_theirs(chrome))
     }
 
     /// Closes the finished pages of this session, or all of them. One of the user stays, unless all close. One with a download that still runs
@@ -337,6 +367,11 @@ impl Session {
 /// Closes this page and all that it has opened, also what comes in the meantime.
 fn close(chrome: &Chrome, root: &str) {
     let mut asked = Vec::new();
+    let pages: Vec<String> = {
+        let state = chrome.state();
+        state.links.keys().filter(|sid| state.top(sid) == **sid && state.root_of(sid) == Some(root)).cloned().collect()
+    };
+    pages.iter().for_each(|sid| chrome.leaves(sid, true));
     chrome.until(3.0, |state| {
         let open = state.of(root);
         for target in open.iter().filter(|target| !asked.contains(*target)) {
@@ -351,6 +386,12 @@ fn close(chrome: &Chrome, root: &str) {
         asked = open;
         asked.is_empty()
     });
+    pages.iter().for_each(|sid| chrome.leaves(sid, false));
+    if let Some(guest) = chrome.guest() {
+        guest.forget(root);
+        // the window can still be there, with tabs of the user
+        chrome.windows.lock().unwrap().retain(|(_, page)| page.as_deref() != Some(root));
+    }
 }
 
 impl Run<'_> {
@@ -380,7 +421,19 @@ impl Run<'_> {
 
     /// The DevTools session of the tab in use.
     pub fn sid(&self) -> Result<Arc<str>, Stop> {
-        self.tab().map(|tab| tab.sid.clone()).ok_or_else(|| Stop::Fail("FAILED: the page has closed; start again with --open URL".into()))
+        self.tab()
+            .map(|tab| tab.sid.clone())
+            .ok_or_else(|| Stop::Fail(format!("FAILED: the page has closed; start again with {}--open URL", self.prefix())))
+    }
+
+    /// What stands before --open for the browser of this run.
+    pub fn prefix(&self) -> String {
+        self.theirs.map_or(String::new(), |browser| format!("{} ", browser.window))
+    }
+
+    /// The WINDOW that means the page of this run.
+    pub fn called(&self) -> &'static str {
+        self.theirs.map_or("page", |browser| browser.window)
     }
 
     fn attach(&self, chrome: &Chrome, target: &str) -> Result<Arc<str>, Stop> {
@@ -405,8 +458,10 @@ impl Run<'_> {
     }
 
     fn new_page(&mut self, chrome: &Chrome) -> Result<(), Stop> {
+        let room = split::make_room(0, self.place); // it can take a while, so before the others have to wait
         let one = self.engine.opening.lock().unwrap(); // so that the new window is the one of this page
-        let (before, spot) = (win::windows_of(chrome.pid), win::side_spot());
+        let comes = chrome.guest().map(|guest| guest.comes.clone());
+        let (before, spot) = (win::windows_of(chrome.pid), room.as_ref().map(|room| room.spot));
         let mut params = json!({"url": "about:blank", "newWindow": true, "background": true});
         if let Some(Spot { x, y, w, h, scale }) = spot {
             for (name, value) in [("left", x), ("top", y), ("width", w), ("height", h)] {
@@ -418,6 +473,10 @@ impl Run<'_> {
         self.session.pages.push(Page { root: target.clone(), ..Page::default() }); // so that it gets closed whatever happens now
         let end = Instant::now() + Duration::from_secs(5);
         let window = loop {
+            if chrome.is_theirs() {
+                break chrome.window_for(&target, None, &before, Duration::from_secs(5)).unwrap_or(0);
+                // the user can open one at the same time
+            }
             let new = win::windows_of(chrome.pid).into_iter().find(|w| !before.contains(w));
             if new.is_some() || Instant::now() > end {
                 break new.unwrap_or(0);
@@ -433,7 +492,7 @@ impl Run<'_> {
                 None => win::put_behind(window),
             }
         }
-        drop(one);
+        drop((one, comes));
         let sid = self.attach(chrome, &target).and_then(|sid| self.prepared(chrome, sid)).inspect_err(|_| {
             // else the empty window stays until --done
             self.session.pages.iter_mut().filter(|page| page.root == target).for_each(|page| page.close_at = Some(Instant::now()));
@@ -497,11 +556,16 @@ impl Run<'_> {
         self.settle()?; // the step before can have opened it
         self.follow_tabs()?;
         let (chrome, wanted) = (self.chrome()?, norm(name));
-        let answer = chrome.call("", "Target.getTargets", json!({}), 5.0)?;
-        let of_the_job = |target: &str| self.session.pages.iter().flat_map(|page| &page.tabs).any(|tab| tab.target == target);
-        let all = answer["targetInfos"].as_array().into_iter().flatten();
-        let all = all.map(|info| ["targetId", "title", "url"].map(|part| info[part].as_str().unwrap_or("")));
-        let all: Vec<[&str; 3]> = all.filter(|[target, ..]| of_the_job(target)).collect();
+        // each one by itself: Chrome would tell of all tabs, also of those of the user
+        let mut infos = Vec::new();
+        for tab in self.session.pages.iter().flat_map(|page| &page.tabs) {
+            match chrome.call("", "Target.getTargetInfo", json!({"targetId": tab.target}), 5.0) {
+                Err(Fault::Lost(_)) => {} // it has closed
+                answer => infos.push(taken(answer?, "/targetInfo")),
+            }
+        }
+        let all: Vec<[&str; 3]> =
+            infos.iter().map(|info| ["targetId", "title", "url"].map(|part| info[part].as_str().unwrap_or(""))).collect();
         let named = |tabs: &[[&str; 3]]| {
             let names: Vec<_> = tabs.iter().map(|[_, title, url]| format!("{} at {}", quote(title, 90), quote(url, 90))).collect();
             names.join(", ")
@@ -533,7 +597,16 @@ impl Run<'_> {
         if !(url.starts_with("https://") || url.starts_with("http://")) {
             return self.wrong("FAILED: --open needs an address that starts with https://");
         }
-        let chrome = self.engine.chrome(&self.more, &|| self.alive())?;
+        let chrome = match self.theirs {
+            // it never asks them again by itself
+            Some(browser) => self
+                .engine
+                .their(browser)
+                .connect(self, browser)
+                .inspect_err(|_| self.ends = Some("the next look would ask the user again"))?,
+            None => self.engine.chrome(&self.more, &|| self.alive())?,
+        };
+        chrome.acts("");
         self.chrome = Some(chrome.clone());
         let before = replace(&mut self.session.moved, false);
         self.session.close_pages(&chrome, false);
@@ -542,7 +615,7 @@ impl Run<'_> {
         let beside = !fresh && self.lines.is_some() && self.page().is_some_and(|page| page.used && !page.watch.by(&self.watch));
         let mut free = None;
         if beside {
-            self.tell("note: this session has clicked or typed in its page, so this run with --every works in another window. \"page\" still means the first one, and the title of the other one names that");
+            self.tell(&format!("note: this session has clicked or typed in its page, so this run with --every works in another window. \"{}\" still means the first one{}", self.called(), if self.theirs.is_some() { "" } else { ", and the title of the other one names that" }));
             self.beside = self.page().map(|page| page.root.clone());
             // from an earlier run like this one
             let visits = chrome.visits.lock().unwrap();
@@ -554,7 +627,7 @@ impl Run<'_> {
         }
         let watched = !beside && self.page().is_some_and(|page| page.watch.by_other(&self.watch));
         if watched {
-            self.say("note: a run with --every looks at the page of this session again and again, so this one gets a window of its own, and \"page\" means that now");
+            self.say(&format!("note: a run with --every looks at the page of this session again and again, so this one gets a window of its own, and \"{}\" means that now", self.called()));
         }
         let new = fresh || moved || watched || beside && free.is_none() || self.tab().is_none();
         if new {
@@ -575,7 +648,15 @@ impl Run<'_> {
             page.used = false;
             chrome.visits.lock().unwrap().remove(&page.root);
         }
-        self.say(&format!("opened {url} in {}", if new { "a new Chrome window" } else { "the same window" }));
+        let text = match (new, self.theirs) {
+            (true, None) => "a new Chrome window".into(),
+            (true, Some(browser)) => {
+                format!("a new window of the user's {}, and they can go on in their own windows of it", browser.called)
+            }
+            (false, None) => "the same window".into(),
+            (false, Some(browser)) => format!("the same window of the user's {}", browser.called),
+        };
+        self.say(&format!("opened {url} in {text}"));
         Ok(())
     }
 
@@ -664,11 +745,14 @@ impl Run<'_> {
         };
         if let Some(page) = self.session.pages.last_mut() {
             page.acted = Some(Instant::now());
+            chrome.acts(&page.root);
         }
+        chrome.leaves(&sid, true);
         if let Some(link) = chrome.state().links.get_mut(&*sid) {
             link.opens = params["url"].as_str().map(String::from);
         }
         let result = self.navigate(chrome, &sid, url, (method, params), old);
+        chrome.leaves(&sid, false);
         if let Some(link) = chrome.state().links.get_mut(&*sid) {
             link.leaving = false;
             if !matches!(result, Ok(true)) {
@@ -746,10 +830,29 @@ impl Run<'_> {
         Ok(true)
     }
 
-    /// Ends the pages of this session now, or gives them their closing time. `own`: see `Watch::ends_with`.
+    /// Ends the pages of this session in all browsers now, or gives them their closing time. `own`: see `Watch::ends_with`.
     pub fn finish(&mut self, now: bool, own: bool) {
-        let chrome = self.engine.chrome.lock().unwrap().clone();
-        let Some(chrome) = chrome else { return };
+        self.theirs.inspect(|here| self.session.turn_to(here)); // back to those in Offhandy's Chrome
+        self.finish_in(None, now, own);
+        for browser in &BROWSERS {
+            self.session.turn_to(browser);
+            self.finish_in(Some(browser), now, own);
+            self.session.turn_to(browser);
+        }
+        self.theirs.inspect(|here| self.session.turn_to(here));
+    }
+
+    fn finish_in(&mut self, browser: Option<&Browser>, now: bool, own: bool) {
+        let Some(chrome) = self.engine.chrome_of(browser) else {
+            if let Some(Browser { called, .. }) = browser {
+                // the connection has ended, so nobody here can close them
+                let tabs: Vec<_> = self.session.pages.drain(..).flat_map(|page| page.tabs).collect();
+                if tabs.iter().any(|tab| tab.window == 0 || exists(tab.window)) {
+                    self.say(&format!("note: the window of this job in the user's {called} stays open, because the connection to that browser has ended. Ask them to close it"));
+                }
+            }
+            return;
+        };
         for page in self.session.pages.iter_mut().filter(|page| page.watch.ends_with(&self.watch, own)) {
             page.close_at = Some(Instant::now() + if now { Duration::ZERO } else { time("CLOSE_AFTER", CLOSE_AFTER) });
             if now {
@@ -774,7 +877,7 @@ impl Run<'_> {
             // the other sessions stay locked until all is closed
             let sessions: Vec<_> =
                 self.engine.sessions.lock().unwrap().iter().map(|(name, session)| (name.clone(), session.clone())).collect();
-            let (mut others, mut at_work) = (Vec::new(), false);
+            let mut others = Vec::new();
             let visits = chrome.visits.lock().unwrap().clone();
             let over =
                 |page: &Page| page.close_at.is_some() && !visits.contains_key(&page.root) && !unknown && !page.watch.by_other(&self.watch);
@@ -782,13 +885,17 @@ impl Run<'_> {
                 match session.try_lock() {
                     Ok(session) if session.pages.iter().all(over) => others.push(session),
                     Ok(_) => return fail(OF_OTHERS),
-                    Err(_) => at_work = true, // perhaps only in an app: then all pages here belong to the sessions that are known
+                    Err(_) => {} // it is at work, perhaps only in an app
                 }
             }
             let of_a_job =
                 |root: &str| others.iter().flat_map(|session| &session.pages).chain(&self.session.pages).any(|page| page.root == root);
-            if !chrome.state().closed && !chrome.state().targets.iter().all(|target| of_a_job(&target.root)) {
-                return fail(if at_work { OF_OTHERS } else { OF_THE_USER });
+            let _opening = self.engine.opening.lock().unwrap(); // a page that opens now gets its window first
+            let left: Vec<_> = chrome.state().targets.iter().map(|target| target.root.clone()).filter(|root| !of_a_job(root)).collect();
+            if !chrome.state().closed && !left.is_empty() {
+                let of_one_at_work =
+                    chrome.windows.lock().unwrap().iter().any(|(_, page)| page.as_ref().is_some_and(|page| left.contains(page)));
+                return fail(if of_one_at_work { OF_OTHERS } else { OF_THE_USER });
             }
             self.session.close_pages(&chrome, true);
             others.iter_mut().for_each(|session| session.close_pages(&chrome, true));
@@ -807,7 +914,7 @@ impl Run<'_> {
         let mut args: Vec<_> = ["--no-first-run", "--no-default-browser-check", "--hide-crash-restore-bubble", "--disable-background-mode"]
             .map(Into::into)
             .into();
-        if let Some(Spot { x, y, w, h, scale }) = win::side_spot() {
+        if let Some(Spot { x, y, w, h, scale }) = split::spot(Where::Auto) {
             let dip = |n: i32| (n as f64 / scale) as i32;
             args.push(format!("--window-position={},{}", dip(x), dip(y)).into());
             args.push(format!("--window-size={},{}", dip(w), dip(h)).into());

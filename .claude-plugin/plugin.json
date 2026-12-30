@@ -2,7 +2,7 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "offhandy",
   "displayName": "Offhandy",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Your agent works in websites and Windows apps in the background, while you go on working with your own mouse and keyboard.",
   "author": { "name": "the Offhandy authors" },
   "homepage": "https://github.com/toobi-jpg/offhandy",

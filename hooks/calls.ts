@@ -36,6 +36,7 @@ const STEPS: Record<string, [number, (a: string, b: string) => string]> = {
   fault: [1, () => 'Save a fault'],
   close: [0, () => 'Close the window'],
   every: [2, a => `Look again every ${a} s`],
+  where: [1, () => ''],
   done: [0, () => ''],
 }
 
@@ -155,6 +156,6 @@ export function textOf(output: unknown): string {
 
 /** The name of the window that `--start` opened. */
 export const windowOf = (text: string) => /WINDOW for later runs: "([^"]+)/.exec(text)?.[1]
+/** Offhandy has done nothing yet, because the user is to choose first where it works. */
+export const asksOf = (text: string) => /^ASK THE USER FIRST/m.test(text)
 export const failureOf = (text: string) => /^(?:FAILED|REFUSED): .*$/m.exec(text)?.[0]
-export const secondsOf = (text: string) =>
-  [...text.matchAll(/^\d+ steps? in ([\d.]+) s$/gm)].reduce((sum, [, seconds]) => sum + Number(seconds), 0)

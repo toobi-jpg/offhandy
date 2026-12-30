@@ -1,7 +1,6 @@
-The outlines in letters.json come from two fonts, Schibsted Grotesk and Roboto Mono. Both have this license:
+The outlines in letters.json come from the font Schibsted Grotesk. It has this license:
 
 Copyright 2023 The Schibsted-Grotesk Project Authors (https://github.com/schibsted/schibsted-grotesk)
-Copyright 2015 The Roboto Mono Project Authors (https://github.com/googlefonts/robotomono)
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

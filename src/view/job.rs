@@ -140,6 +140,8 @@ struct Way {
     length: f64,
     bend: f64,
     there: bool,
+    home: bool, // back into the hand
+    size: f64,  // of the cursor at its beginning
 }
 
 /// All that a picture of the card depends on besides the words of its older steps.
@@ -147,7 +149,9 @@ type Drawn = ([i32; 3], u32, String, Option<Outcome>, f64, Option<(State, String
 
 pub struct Job {
     pub window: HWND,
+    pub parts: Vec<i64>, // the window and its menus and dialogs, as the engine names them; the last one is in use
     pub steps: VecDeque<Step>,
+    pub listed: bool, // the user wants to see the steps on a card
     pub awake: bool,
     count: u32,
     layers: [Option<Layer>; LAYERS.len()],
@@ -173,7 +177,12 @@ pub struct Job {
     around_until: f64,
     drawn_around: Option<(Rect, f64)>,
     ripple: Option<(f64, Point)>,
-    clicked: f64,
+    holds: bool,          // the hand has the cursor
+    opened: f64,          // the hand, from 0 to 1
+    perch: Option<Point>, // of the tip of the cursor in the hand, when the hand is there
+    size: f64,            // of the cursor
+    drawn_cursor: Option<(f64, f64)>,
+    drawn_hand: Option<(f64, Work)>,
     drawn_frame: Option<(i32, i32, f64)>,
 
     light: Glide,
@@ -183,8 +192,6 @@ pub struct Job {
     slide: Glide,
     wide: Glide,
     open: Glide,
-    types: Glide,
-    drums: Glide,
     seat: Glide, // 1: the hand sits on the window, 0: it is up and away
     drawn: Option<Drawn>,
     picture: Option<Image>,
@@ -196,7 +203,9 @@ impl Job {
         let line = |text| Step::new(Value::Null, "note", "", text, now);
         Job {
             window: HWND::default(),
+            parts: Vec::new(),
             steps: VecDeque::new(),
+            listed: false,
             awake: false,
             count: 0,
             layers: Default::default(),
@@ -220,7 +229,12 @@ impl Job {
             around_until: 0.0,
             drawn_around: None,
             ripple: None,
-            clicked: NEVER,
+            holds: true,
+            opened: 0.0,
+            perch: None,
+            size: 1.0,
+            drawn_cursor: None,
+            drawn_hand: None,
             drawn_frame: None,
             light: Glide::new(0.16),
             cursor: Glide::new(0.09),
@@ -229,8 +243,6 @@ impl Job {
             slide: Glide::new(0.055),
             wide: Glide::new(0.06),
             open: Glide::new(0.07),
-            types: Glide::new(0.12),
-            drums: Glide::new(0.2),
             seat: Glide::new(0.09),
             drawn: None,
             picture: None,
@@ -300,6 +312,9 @@ impl Job {
     /// Puts the control of a step in the queue of the cursor.
     pub fn target(&mut self, at: usize, rect: [i32; 4], scrolled: bool) {
         let Some(window) = self.frame else { return };
+        // a menu can be larger than its main window
+        let part = self.parts.last().and_then(|&part| window::find(window::handle(part)));
+        let window = part.map_or(window, |(frame, _)| frame);
         let (mut r, s, step) = (Rect::from(rect), self.monitor.scale, &mut self.steps[at]);
         if r.right.saturating_sub(r.left) > 2 && r.bottom.saturating_sub(r.top) > 2 {
             step.away = r.bottom <= window.top || r.top >= window.bottom || r.right <= window.left || r.left >= window.right;
@@ -404,7 +419,12 @@ impl Job {
             // under the start of the text, so that the user can read it
             to = (to.0.min(r.left as f64 + 26.0 * s), (r.bottom as f64 - 3.0 * s).min(to.1 + 5.0 * s));
         }
-        let from = self.spot.unwrap_or((to.0 + 90.0 * s, to.1 + 70.0 * s));
+        let from = self.spot.or(self.perch).unwrap_or((to.0 + 90.0 * s, to.1 + 70.0 * s));
+        if self.holds {
+            // the hand lets it go
+            (self.holds, self.size) = (false, if self.perch.is_some() { 1.0 } else { hand::FREE });
+            self.cursor.now = if self.perch.is_some() { 1.0 } else { 0.0 };
+        }
         let far = distance(from, to);
         self.way = Some(Way {
             step: id,
@@ -414,24 +434,32 @@ impl Job {
             length: if more { 0.08 } else { (0.14 + far / 4500.0).min(0.3) },
             bend: if more { 0.0 } else { (0.12 * far).min(40.0 * s) },
             there: false,
+            home: false,
+            size: self.size,
         });
         (self.around, self.around_until) = ((!away).then_some(r), f64::INFINITY);
     }
 
-    /// Moves the cursor, the box around the control and the ripple. Returns whether something still moves.
-    fn animate(&mut self, now: f64, calm: bool, look: &Look) -> bool {
-        let (s, (ox, oy)) = (look.s, self.origin);
-        if self.frame.is_none() {
-            // the window is minimized or away
-            self.hide([BOX, RIPPLE, CURSOR]);
-            self.targets.clear();
-            (self.way, self.spot, self.around, self.ripple) = (None, None, None, None);
-            return false;
-        }
-        if self.way.as_ref().is_none_or(|way| now >= way.start + way.length) {
-            self.next_way(now);
-        }
-        let Some(way) = &mut self.way else { return false };
+    /// The cursor goes back into the hand.
+    fn go_home(&mut self, now: f64) {
+        let (Some(from), Some(to)) = (self.spot, self.perch) else { return };
+        let far = distance(from, to);
+        let bend = (0.12 * far).min(40.0 * self.monitor.scale);
+        let length = (0.2 + far / 3500.0).min(0.45);
+        self.around_until = self.around_until.min(now + 0.35);
+        self.way = Some(Way { step: u64::MAX, from, to, start: now, length, bend, there: false, home: true, size: self.size });
+    }
+
+    /// The hand has the cursor again, or it is gone.
+    fn hold(&mut self) {
+        (self.holds, self.way, self.spot) = (true, None, None);
+        (self.cursor.now, self.cursor.goal) = (0.0, 0.0);
+        self.hide([CURSOR]);
+    }
+
+    /// Moves the cursor on its way, which can end with a click. Returns whether it still moves.
+    fn fly(&mut self, now: f64) -> bool {
+        let Some(way) = &mut self.way else { return !self.targets.is_empty() };
         let p = ((now - way.start) / way.length).min(1.0);
         let ease = 1.0 - (1.0 - p).powi(3);
         let ((x1, y1), (x2, y2)) = (way.from, way.to);
@@ -440,17 +468,53 @@ impl Job {
         let arrived = p >= 1.0 && !way.there;
         way.there |= arrived;
         let (there, to, id) = (way.there, way.to, way.step);
+        let size = if way.home { 1.0 } else { hand::FREE };
+        self.size = way.size + (size - way.size) * ease;
         self.spot = Some(spot);
-        let mut moving = !self.targets.is_empty() || p < 1.0;
+        if way.home && there {
+            self.hold();
+            return true;
+        }
+        let moving = !self.targets.is_empty() || p < 1.0;
         let step = self.steps.iter().find(|step| step.id == id);
         if arrived && step.is_some_and(|step| step.kind == "click" && !step.away) {
             self.ripple = Some((now, to));
-            self.clicked = now;
         }
         // The box goes when its step is over, so that it never marks a place on the next page.
         if there && step.is_none_or(|step| step.state != State::Run) && self.around_until == f64::INFINITY {
             self.around_until = now + 0.35;
         }
+        moving
+    }
+
+    /// Moves the cursor, the box around the control and the ripple. `free`: the cursor has nothing more to do. Returns whether something still moves.
+    fn animate(&mut self, now: f64, calm: bool, free: bool, look: &Look) -> bool {
+        let (s, (ox, oy)) = (look.s, self.origin);
+        if self.frame.is_none() {
+            // the window is minimized or away
+            self.hide([BOX, RIPPLE, CURSOR]);
+            self.targets.clear();
+            (self.around, self.ripple) = (None, None);
+            self.hold();
+            return false;
+        }
+        // The hand opens before the cursor goes. Where there is no room for a hand, the cursor just comes.
+        let ready = if self.perch.is_some() { self.opened >= hand::LETS_GO } else { self.card.now > 0.5 || self.card.goal == 0.0 };
+        if !self.targets.is_empty() {
+            if (!self.holds || ready) && self.way.as_ref().is_none_or(|way| way.home || now >= way.start + way.length) {
+                self.next_way(now);
+            }
+        } else if free && !self.holds {
+            match (&self.way, self.perch) {
+                (Some(way), Some(_)) if !way.home && now >= way.start + way.length => self.go_home(now),
+                (_, None) if self.cursor.now == 0.0 => self.hold(),
+                _ => {}
+            }
+        }
+        if let (Some(way), Some(perch)) = (self.way.as_mut().filter(|way| way.home), self.perch) {
+            way.to = perch;
+        }
+        let mut moving = self.fly(now);
         let bounded = self.around.is_some() && now < self.around_until;
         self.boxed.goal = if bounded && !calm { 1.0 } else { 0.0 };
         moving |= bounded && self.around_until != f64::INFINITY;
@@ -490,13 +554,15 @@ impl Job {
             }
         }
 
-        if self.cursor.now != 0.0 {
-            let (image, tip) = &look.pointer;
+        if let (Some(spot), true) = (self.spot, self.cursor.now != 0.0) {
+            let (image, tip) = hand::pointer(s, self.size);
             let at = (round(spot.0 + ox as f64) - tip, round(spot.1 + oy as f64) - tip);
             let alpha = round(255.0 * self.cursor.now) as u8;
+            let drawn = Some((s, self.size));
+            let fresh = std::mem::replace(&mut self.drawn_cursor, drawn) != drawn;
             let layer = self.layer(CURSOR);
-            if layer.size != (image.width, image.height) {
-                layer.draw(image, at, alpha);
+            if fresh || layer.size == (0, 0) {
+                layer.draw(&image, at, alpha);
             }
             layer.place(at, alpha);
             layer.show();
@@ -636,27 +702,21 @@ impl Job {
         } else {
             0.3
         };
-        self.cursor.goal = if over || waits || self.way.is_none() {
-            0.0
-        } else if work {
-            1.0
-        } else {
-            0.55
-        };
+        // after a call it stays a moment where it is
+        let free = over || waits || ending || !work && rest > 1.2;
+        self.cursor.goal = if self.way.is_none() || self.perch.is_none() && (over || waits) { 0.0 } else { 1.0 };
         let show = !over && (self.docked || work && !window::filled(self.monitor.whole));
         self.card.goal = if show { 1.0 } else { 0.0 };
         let fresh = now - began < 2.5 || outcome == Some(Outcome::Stopped) || outcome.is_some() && rest < 2.0;
         self.size_card(now, self.docked && fresh && !ending, &art.types);
         // First all values, then the pictures that depend on them
         let mut moving = pulse > 0.02 && self.light.goal > 0.0;
-        // The fingers type while there is work, and drum on the window while a step or the agent takes its time.
         let slow = last_waits || outcome == Some(Outcome::Idle);
-        self.types.goal = if work && !slow { 1.0 } else { 0.0 };
-        self.drums.goal = if slow { 1.0 } else { 0.0 };
-        self.seat.goal = if show && !waits && (work || slow || rest < 0.6) { 1.0 } else { 0.0 };
-        for value in [&mut self.types, &mut self.drums] {
-            value.go(seconds);
-        }
+        let busy = !self.holds || self.opened > 0.0; // it waits for its cursor
+        self.seat.goal = if show && (!waits && (work || slow || rest < 1.6) || busy) { 1.0 } else { 0.0 };
+        let opens = !self.holds || !self.targets.is_empty() && self.frame.is_some() && self.seat.now > 0.6;
+        let opened = (self.opened + if opens { seconds } else { -seconds } / 0.28).clamp(0.0, 1.0);
+        moving |= std::mem::replace(&mut self.opened, opened) != opened;
         for value in [
             &mut self.seat,
             &mut self.light,
@@ -669,10 +729,12 @@ impl Job {
         ] {
             moving |= value.go(seconds);
         }
-        moving |= self.animate(now, waits || over, &look);
+        moving |= self.animate(now, waits || over, free, &look);
         self.draw_frame(&look, round(255.0 * (self.light.now * (1.0 + pulse)).min(1.0)) as u8);
 
-        if self.card.now != 0.0 {
+        if !self.listed {
+            self.hide([CARD]);
+        } else if self.card.now != 0.0 {
             let sizes = [round(self.wide.now), round(self.open.now), round(self.slide.now * 100.0)];
             let last = self.steps.back().map(|step| (step.state, step.text.clone()));
             let drawn = Some((sizes, self.count, self.headline(now).1, outcome, look.s, last));
@@ -680,8 +742,10 @@ impl Job {
                 self.picture = Some(self.draw_card(&look, &art.types, now));
                 (self.drawn, self.redraw) = (drawn, true);
             }
-        } else {
+        }
+        if self.card.now == 0.0 {
             self.hide([CARD, HAND]);
+            self.perch = None;
         }
         if over && [&self.card, &self.light, &self.cursor, &self.boxed].iter().all(|value| value.now == 0.0) {
             self.awake = false;
@@ -689,64 +753,77 @@ impl Job {
         }
         if moving {
             now + 0.016
-        } else if self.seat.now != 0.0 {
-            now + 0.033
         } else {
             self.poll
         }
     }
 }
 
-/// Puts every card in the title bar of its window, and those without one above each other in the corner.
-pub fn put_cards<'a>(jobs: impl Iterator<Item = &'a mut Job>, now: f64) {
-    let mut heights = HashMap::new();
+/// Puts every card in the title bar of its window, and those without one above each other in the corner. The hands go with them.
+pub fn put_cards<'a>(jobs: impl Iterator<Item = &'a mut Job>) {
+    let mut taken = HashMap::new();
     for job in jobs.filter(|job| job.card.now != 0.0) {
-        let Some(picture) = job.picture.take() else { continue };
+        let picture = if job.listed { job.picture.take() } else { None };
         let (s, alpha) = (job.monitor.scale, round(255.0 * job.card.now) as u8);
         let pad = round(art::EDGE * s);
-        let (width, height) = (picture.width - 2 * pad, picture.height - 2 * pad);
+        let (width, height) = picture.as_ref().map_or((0, 0), |picture| (picture.width - 2 * pad, picture.height - 2 * pad));
+        let (wide, seat) = (round(hand::WIDTH * s), round(hand::SEAT * s));
         let docked = job.frame.filter(|_| job.docked);
         let (x, y) = if let Some(window) = docked {
             ((window.right - round(150.0 * s) - width).max(window.left + round(8.0 * s)), window.top + round(6.0 * s))
         } else {
             // the lower right corner of the screen where the window would be
             let corner = (job.monitor.work.right - round(14.0 * s), job.monitor.work.bottom - round(14.0 * s));
-            let used = heights.entry(corner).or_insert(0);
-            let at = (corner.0 - width, corner.1 - height - *used);
-            *used += height + round((8.0 + hand::SEAT * job.seat.now) * s);
-            at
+            let used = taken.entry(corner).or_insert(0);
+            if job.listed {
+                let at = (corner.0 - width, corner.1 - height - *used);
+                *used += height + round((8.0 + hand::SEAT * job.seat.now) * s);
+                at
+            } else {
+                // hands without cards stand beside each other on the taskbar
+                *used += wide;
+                (corner.0 - *used + wide, job.monitor.work.bottom)
+            }
         };
-        let (at, redraw) = ((x - pad, y - pad), job.redraw);
-        let card = job.layer(CARD);
-        if redraw || card.size == (0, 0) {
-            card.draw(&picture, at, alpha);
+        let (mut top, mut fresh) = (Vec::new(), false);
+        if let Some(picture) = picture {
+            let (at, redraw) = ((x - pad, y - pad), job.redraw);
+            let card = job.layer(CARD);
+            if redraw || card.size == (0, 0) {
+                card.draw(&picture, at, alpha);
+            }
+            card.place(at, alpha);
+            fresh = !card.shown;
+            card.show();
+            top.push(card.hwnd);
+            (job.picture, job.redraw) = (Some(picture), false);
         }
-        card.place(at, alpha);
-        let (fresh, hwnd) = (!card.shown, card.hwnd);
-        card.show();
-        (job.picture, job.redraw) = (Some(picture), false);
-        let mut top = vec![hwnd];
-        let mut fresh = fresh;
-        // The hand sits on the window above the card, or on the card in the corner. A window at the top of the screen has no room above it:
-        // there it is beside the card.
-        let (wide, seat) = (round(hand::WIDTH * s), round(hand::SEAT * s));
+        // The hand comes up out of the window above the card, or out of the card in the corner. A window at the top of the screen has no room above
+        // it: there it is beside the card.
         let place = match docked {
             Some(window) if window.top - job.monitor.work.top >= seat => Some((x + width, window.top + round(1.5 * s))),
             Some(window) => Some((x - round(6.0 * s), job.monitor.work.top + seat)).filter(|place| place.0 - wide > window.left),
             None => Some((x + width - round(14.0 * s), y)),
         };
         if let Some((right, desk)) = place.filter(|_| job.seat.now != 0.0) {
-            let work = Work { now, types: job.types.now, drums: job.drums.now, click: job.clicked };
-            let image = hand::picture(s, work);
-            let at = (right - wide, desk - seat - round(36.0 * s * (1.0 - job.seat.now)));
+            let work = Work { up: job.seat.now, open: job.opened, holds: job.holds };
+            let at = (right - wide, desk - seat);
+            let (x, y) = hand::tip(s, work.up);
+            job.perch = Some((x + (at.0 - job.origin.0) as f64, y + (at.1 - job.origin.1) as f64));
             let alpha = round(255.0 * job.seat.now * job.card.now) as u8;
+            let drawn = Some((s, work));
+            let redraw = std::mem::replace(&mut job.drawn_hand, drawn) != drawn;
             let layer = job.layer(HAND);
-            layer.draw(&image, at, alpha);
+            if redraw || layer.size == (0, 0) {
+                layer.draw(&hand::picture(s, work), at, alpha);
+            }
+            layer.place(at, alpha);
             fresh |= !layer.shown;
             layer.show();
             top.push(layer.hwnd);
         } else {
             job.hide([HAND]);
+            job.perch = None;
         }
         if docked.is_some() {
             if fresh {

@@ -133,7 +133,7 @@ pub fn scale(w: i32, h: i32) -> f64 {
 /// Of a minimized window Windows draws only its small title bar.
 fn in_sight(window: isize) -> Result<(), Stop> {
     if minimized(window) {
-        return fail("FAILED: this window is minimized, so there is no picture of it; --list shows its controls");
+        return fail("FAILED: this window is minimized, so there is no picture of it; --list shows its controls, and --size restore brings most windows up behind the others");
     }
     Ok(())
 }

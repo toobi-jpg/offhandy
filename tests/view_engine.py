@@ -45,17 +45,27 @@ $r = $control.Current.BoundingRectangle; $r.Left; $r.Top; $r.Right; $r.Bottom"""
 def tip():
     h = layers_there().get('Cursor')
     r = rect(h) if h else None
-    return (r[0] + 8, r[1] + 8) if r else None  # 7 * 1.18
+    return (r[0] + 5, r[1] + 5) if r else None
+
+
+def rests():
+    """Where the cursor points when it has arrived. Soon after the call it goes back into the hand."""
+    last, end = None, time.time() + 3
+    while time.time() < end:
+        t = tip()
+        if t and t == last: break
+        last = t; time.sleep(.08)
+    return t
 
 
 def points_at(name, window=None):
-    r, t = real(name, window), tip()
+    t = rests(); r = real(name, window)  # in this order: a fresh look takes longer than the cursor stays
     return t and r[0] <= t[0] <= r[2] and r[1] <= t[1] <= r[3], (t, r)
 
 
 def run(test, prepare=lambda: None):
     try:
-        R.install(EXE)
+        R.install(EXE); ui('config', 'steps', 'on')
         prepare()
         test()
     finally:

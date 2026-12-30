@@ -2,6 +2,7 @@
 
 use super::browsers;
 use super::start::package_id;
+use crate::engine::split::Room;
 use crate::engine::watch;
 pub use crate::engine::win::process_of as pid_of;
 use crate::engine::win::{self, limited, Spot};
@@ -337,8 +338,9 @@ pub fn to_back(window: isize) {
     unsafe { SetWindowPos(window as HWND, HWND_BOTTOM, 0, 0, 0, 0, KEEP) };
 }
 
-fn place(window: isize, [x, y, w, h]: [i32; 4]) {
-    unsafe { SetWindowPos(window as HWND, HWND_BOTTOM, x, y, w, h, SWP_NOACTIVATE) };
+fn put_at(window: isize, r: RECT) {
+    let (w, h) = (r.right - r.left, r.bottom - r.top);
+    unsafe { SetWindowPos(window as HWND, ptr::null_mut(), r.left, r.top, w, h, SWP_NOZORDER | SWP_NOACTIVATE) };
 }
 
 /// The screens without their taskbars.
@@ -391,11 +393,17 @@ fn lift(window: isize) {
 
 /// A window with a title bar and a size that can change, and no dialog, overlay or tool window.
 fn ordinary(window: isize) -> bool {
-    let long = |index| unsafe { GetWindowLongW(window as HWND, index) as u32 };
-    const FRAME: u32 = WS_CAPTION | WS_THICKFRAME;
-    long(GWL_STYLE) & FRAME == FRAME
-        && long(GWL_EXSTYLE) & (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW) == 0
-        && owner(window) == window
+    has_bar(window) && can_be_sized(window) && is_main(window)
+}
+
+pub fn can_be_sized(window: isize) -> bool {
+    unsafe { GetWindowLongW(window as HWND, GWL_STYLE) as u32 & WS_THICKFRAME != 0 }
+}
+
+/// No dialog, overlay or tool window.
+pub fn is_main(window: isize) -> bool {
+    let style = unsafe { GetWindowLongW(window as HWND, GWL_EXSTYLE) } as u32;
+    style & (WS_EX_NOACTIVATE | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW) == 0 && owner(window) == window
 }
 
 /// What the engine has done to a window for a session, until it takes that back.
@@ -466,8 +474,14 @@ pub fn stand_at(window: isize, spot: Spot) {
     });
 }
 
-/// Puts the window of a job in the place where the user can watch it. True when it has moved.
-pub fn show(windows: &[isize], spot: Spot, session: &str) -> bool {
+/// Whether a job has put this window on the side screen and has not taken it back yet.
+pub fn is_shown(window: isize) -> bool {
+    CHANGED.lock().unwrap().iter().any(|c| c.window == window && c.pid == pid_of(window) && c.was.is_some())
+}
+
+/// Puts the window of a job in the place where the user can watch it. True when it has moved. A minimized one stays so, because the user has
+/// put it away, but with `up` it comes up there.
+pub fn show(windows: &[isize], up: bool, room: impl Fn(isize) -> Option<Room>, session: &str) -> bool {
     let main: Vec<isize> = windows.iter().copied().filter(|w| ordinary(*w)).collect();
     for window in main.iter().copied() {
         let mut all = CHANGED.lock().unwrap();
@@ -478,22 +492,28 @@ pub fn show(windows: &[isize], spot: Spot, session: &str) -> bool {
         if is_sized(window, session)
             || user_is_in(window)
             || in_front(window)
+            || minimized(window) && !(up && can_come_up(window))
             || !minimized(window) && points_in_sight(window) > 24
             || !answers(window)
-            || minimized(window) && !can_come_up(window)
         {
             continue;
         }
         let mut all = CHANGED.lock().unwrap();
-        let shown = entry(&mut all, window, session);
-        if shown.was.is_some() {
+        if entry(&mut all, window, session).was.is_some() {
             if !minimized(window) {
                 // the user can minimize it to get rid of it
                 limited(MOVE, move || lift(window));
             }
         } else if main.len() == 1 {
-            shown.was = Some((placement(window), win::rect(window)));
-            stand_at(window, spot);
+            drop(all); // the windows of the user can take a while
+            let Some(room) = room(window) else { return false };
+            let mut all = CHANGED.lock().unwrap();
+            let shown = entry(&mut all, window, session);
+            shown.was.get_or_insert((placement(window), win::rect(window)));
+            if minimized(window) {
+                make_inactive(window); // one that still believes what input::activate has told it would take the front
+            }
+            stand_at(window, room.spot);
             shown.place = corner(window);
             return true;
         }
@@ -561,12 +581,12 @@ impl Changed {
 
 // ---------------------------------------------------------------- the size that a job has asked for
 
-fn is_sized(window: isize, session: &str) -> bool {
+pub fn is_sized(window: isize, session: &str) -> bool {
     SIZED.lock().unwrap().iter().any(|(sized, pid, of)| *sized == window && *pid == pid_of(window) && of == session)
 }
 
 /// Where a window stands when it is neither minimized nor maximized.
-fn normal_place(window: isize) -> RECT {
+pub fn normal_place(window: isize) -> RECT {
     if minimized(window) || maximized(window) {
         on_screen(placement(window).rcNormalPosition)
     } else {
@@ -610,10 +630,14 @@ pub fn before_size(window: isize, session: &str, stays: bool) {
             limited(MOVE, move || restore(window, there, rect));
         }
     }
+    note_size(window, session, stays);
+}
+
+pub fn note_size(window: isize, session: &str, stays: bool) {
     let mut sized = SIZED.lock().unwrap();
     sized.retain(|(other, ..)| *other != window);
     if stays {
-        sized.push((window, pid, session.into()));
+        sized.push((window, pid_of(window), session.into()));
     }
 }
 
@@ -656,14 +680,48 @@ pub fn put(window: isize, size: Option<[i32; 2]>, at: Option<[i32; 2]>) {
     behind(window, move || _ = unsafe { SetWindowPos(window as HWND, ptr::null_mut(), x, y, w, h, keep | SWP_NOZORDER | SWP_NOACTIVATE) });
 }
 
+/// Changes a window of the user, which stays as far in front as it is. False when it takes too long.
+fn in_order(window: isize, work: impl FnOnce() + Send + 'static) -> bool {
+    let done = limited(MOVE, move || {
+        let above = unsafe { GetWindow(window as HWND, GW_HWNDPREV) };
+        work();
+        // the first one below those that always lie above the others stays that, and behind one of these it could become one of them
+        if !above.is_null() && topmost(above as isize) == topmost(window) {
+            unsafe { SetWindowPos(window as HWND, above, 0, 0, 0, 0, KEEP) };
+        }
+    });
+    done.is_some()
+}
+
+/// Puts a window of the user in this place, neither minimized nor maximized. The one that they work in goes on being the active one.
+pub fn move_to(window: isize, place: RECT) -> bool {
+    in_order(window, move || {
+        if maximized(window) {
+            let there = WINDOWPLACEMENT { flags: 0, showCmd: SW_SHOWNOACTIVATE as u32, rcNormalPosition: place, ..placement(window) };
+            unsafe { SetWindowPlacement(window as HWND, &there) };
+        }
+        put_at(window, place);
+    })
+}
+
+/// Gives it its old place again, also maximized.
+pub fn move_back(window: isize, was: WINDOWPLACEMENT, rect: RECT) -> bool {
+    in_order(window, move || give_place(window, was, rect))
+}
+
 /// A place from before, without taking the front.
-fn restore(window: isize, mut was: WINDOWPLACEMENT, rect: RECT) {
+fn restore(window: isize, was: WINDOWPLACEMENT, rect: RECT) {
+    give_place(window, was, rect);
+    to_back(window);
+}
+
+fn give_place(window: isize, mut was: WINDOWPLACEMENT, rect: RECT) {
     let (handle, show) = (window as HWND, was.showCmd as i32);
     unsafe {
         if show == SW_SHOWMAXIMIZED {
             // Windows makes a window active that it maximizes, but not one that is out of use. By way of minimized, a browser and apps from the
-            // Store came to the front.
-            let in_use = EnableWindow(handle, 0) == 0;
+            // Store came to the front. The one in front is active already, and out of use it would lose the keyboard of the user.
+            let in_use = win::front() != window && EnableWindow(handle, 0) == 0;
             SetWindowPlacement(handle, &was);
             if in_use {
                 EnableWindow(handle, 1);
@@ -672,11 +730,10 @@ fn restore(window: isize, mut was: WINDOWPLACEMENT, rect: RECT) {
             was.showCmd = if show == SW_SHOWMINIMIZED { SW_SHOWMINNOACTIVE } else { SW_SHOWNOACTIVATE } as u32;
             SetWindowPlacement(handle, &was);
             if show != SW_SHOWMINIMIZED {
-                place(window, [rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top]);
+                put_at(window, rect);
             }
         }
     }
-    to_back(window);
 }
 
 fn make_inactive(window: isize) {
@@ -688,12 +745,7 @@ fn make_inactive(window: isize) {
     }
 }
 
-/// Before a window comes up from minimized. One that still believes what input::activate has told it takes the front then, so it hears first that
-/// it is not the active one. False for those that take the front all the same.
-fn can_come_up(window: isize) -> bool {
-    let quiet = !is_chromium(window) && class(window) != "ApplicationFrameWindow";
-    if quiet {
-        make_inactive(window);
-    }
-    quiet
+/// Whether --size can bring it up from minimized. A browser, an app made like one and an app from the Store take the front then.
+pub fn can_come_up(window: isize) -> bool {
+    !is_chromium(window) && class(window) != "ApplicationFrameWindow"
 }

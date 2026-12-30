@@ -19,6 +19,8 @@ use windows::Win32::UI::Accessibility::*;
 /// Seconds for a look through the long lists of a window, and for a step, which can only fail without it.
 pub const LOOK: f64 = 8.0;
 pub const SEARCH: f64 = 20.0;
+/// On a busy PC the look of a step goes on up to this, but only when it will be through by then.
+const MOST: f64 = 60.0;
 /// And for a list to move to its next page.
 const MOVES: f64 = 2.5;
 
@@ -78,12 +80,16 @@ struct Look<'a> {
     text: &'a str,
     usable: Usable<'a>,
     end: Instant,
+    most: Instant,
     complete: bool,
 }
 
 impl Look<'_> {
-    fn time_is_up(&mut self) -> bool {
-        let up = Instant::now() > self.end;
+    /// `seen`: since when the look goes through this list, and how much of it that was, in percent. None when nobody knows how long the list is.
+    fn time_is_up(&mut self, seen: Option<(Instant, f64)>) -> bool {
+        let now = Instant::now();
+        let ends = seen.filter(|(_, percent)| *percent > 0.1).map(|(began, percent)| began + (now - began).mul_f64(100.0 / percent));
+        let up = now > self.end && ends.is_none_or(|ends| ends > self.most);
         self.complete &= !up;
         up
     }
@@ -232,7 +238,8 @@ impl App<'_, '_> {
     /// The rows with this text in the long lists, each once, and whether there was time for all of them. The lists stand as before after it.
     /// `near`: the rows with it that are in sight. When there are some, only their lists count.
     pub fn far_rows(&mut self, text: &str, near: &[Control], usable: Usable, limit: f64) -> Result<(Vec<Far>, bool), Stop> {
-        let mut look = Look { text, usable, end: Instant::now() + seconds(limit), complete: true };
+        let now = Instant::now();
+        let mut look = Look { text, usable, end: now + seconds(limit.min(SEARCH)), most: now + seconds(limit), complete: true };
         let mut out = Vec::new();
         let lists = self.long_lists()?;
         look.complete = !self.s.missed; // a window that did not answer can have more of them
@@ -271,7 +278,7 @@ impl App<'_, '_> {
             if row.shows(look.text, false) {
                 out.push(Far { row, list: list.clone(), at: None, id: "".into(), page: 0 });
             }
-            if look.time_is_up() {
+            if look.time_is_up(None) {
                 return Ok(Some(out));
             }
             last = Some(next);
@@ -294,7 +301,7 @@ impl App<'_, '_> {
             look.complete &= self.until(MOVES, 0.003, |_| Ok(place()? <= 0.0))?;
         }
         self.s.leafed = true;
-        let (mut out, mut page, mut again) = (Vec::<Far>::new(), 0, false);
+        let (mut out, mut page, mut again, began) = (Vec::<Far>::new(), 0, false, Instant::now());
         loop {
             self.run.alive()?;
             let at = place()?;
@@ -321,7 +328,7 @@ impl App<'_, '_> {
             if again {
                 continue;
             }
-            if at >= 100.0 || look.time_is_up() {
+            if at >= 100.0 || look.time_is_up(Some((began, at))) {
                 break;
             }
             let next = unsafe { p.Scroll(ScrollAmount_NoAmount, ScrollAmount_LargeIncrement) }.is_ok();
@@ -379,7 +386,7 @@ impl App<'_, '_> {
     /// goes back. The second answer: whether the look came to the end of all lists.
     pub fn bring_row(&mut self, name: &str, usable: Usable) -> Result<(Option<Control>, bool), Stop> {
         // all lists: a longer name in sight says nothing about where the right row is
-        let (mut rows, complete) = self.far_rows(name, &[], usable, SEARCH)?;
+        let (mut rows, complete) = self.far_rows(name, &[], usable, MOST)?;
         // the ones with just this name, then those with it in a cell, then those with a longer name
         for test in [&|far: &Far| norm(&far.row.name) == norm(name), &|far: &Far| far.row.shows(name, true)] as [&dyn Fn(&Far) -> bool; 2] {
             if rows.iter().any(test) {

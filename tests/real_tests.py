@@ -194,6 +194,23 @@ def front_comes_back():
 
 
 @case
+def settings_comes_back():
+    """Nobody has touched the PC for minutes, and Settings takes the front a moment before Windows shows it. When it loses the front in that moment, Windows keeps it asleep. A start wakes it, and then Windows does not tell that it takes the front."""
+    def hidden(h): why = w.DWORD(); ctypes.WinDLL('dwmapi').DwmGetWindowAttribute(w.HWND(h), 14, ctypes.byref(why), 4); return why.value and text(u.GetClassNameW, h) == 'ApplicationFrameWindow'
+    lock = w.DWORD(); u.SystemParametersInfoW(0x2000, 0, ctypes.byref(lock), 0)
+    for asleep in False, True:
+        end('SystemSettings'); person = Person(maximized=True); person.go = False; person.keys.join(); u.SystemParametersInfoW(0x2001, 0, None, 0); time.sleep(1)  # from now on Windows lets each window take the front
+        if asleep:
+            subprocess.Popen(['explorer', 'ms-settings:display']); until = time.time() + 10
+            while not hidden(front := u.GetForegroundWindow()) and time.time() < until: pass
+            u.PostMessageW(w.HWND(front), 0x112, 0xF150, person.h); time.sleep(5)  # it passes the front on itself
+            yield not any(map(hidden, windows_of('ApplicationFrameWindow'))) or u.GetForegroundWindow() != person.h, 'Settings does not sleep'
+        code, out, took = ui('--start', 'ms-settings:display', '--list'); time.sleep(1); front = u.GetForegroundWindow(); u.SystemParametersInfoW(0x2001, 0, ctypes.c_void_p(lock.value), 0); person.end()
+        yield code or 'Night light' not in out or front != person.h, f'asleep: {asleep}: exit {code} after {took:.1f} s, in front is "{text(u.GetWindowTextW, front)}": {out[-300:]}'
+    end('SystemSettings')
+
+
+@case
 def small_window():
     """A page in Edge or Chrome opens a small window, which asks for the front: a user who types loses no letter, and one who is away has the front back."""
     for name in 'edge', 'chrome':
@@ -441,6 +458,22 @@ def type_of_a_file():
     person = Person(maximized=True); code, out, _ = ui('Save it here', '--set', 'Save as type:', 'Second kind (*.two)', '--set', 'File name:', path, '--click', 'Save'); ask.join(10); wrong = person.end()
     yield code or told[:2] != ['2', path + '.two'], f'exit {code}, the program heard {told}: {out[-400:]}'; yield wrong, f'the user: {wrong}'
     for h in shown('Save it here'): u.PostMessageW(w.HWND(h), 0x10, 0, 0)
+
+
+@case
+def file_dialog_in_front():
+    """A dialog for files takes the front, and mostly once more when it has lost it. Windows does not always tell the second time. A user who is away has the front back all the same."""
+    form = "$f = New-Object Windows.Forms.Form; $f.Text = 'Asks for a file'; $b = New-Object Windows.Forms.Button; $b.Text = 'Save it'; $b.Add_Click({ [void](New-Object Windows.Forms.SaveFileDialog -Property @{ Title = 'Where to' }).ShowDialog($f) }); $f.Controls.Add($b); [void]$f.ShowDialog()"
+    program = threading.Thread(target=powershell, args=(form,)); program.start(); end = time.time() + 20
+    while not shown('Asks for a file') and time.time() < end: time.sleep(.1)
+    person = Person(maximized=True); person.go = False; person.keys.join(); wrong = []
+    for n in range(8):
+        u.AllowSetForegroundWindow(-1); time.sleep(1); code, out, _ = ui('Asks for a file', '--click', 'Save it'); time.sleep(1); front = u.GetForegroundWindow()
+        if code or front != person.h: wrong.append(f'exit {code}, in front is "{text(u.GetWindowTextW, front)}": {out[-200:]}'); u.SetForegroundWindow(w.HWND(person.h))
+        for h in shown('Where to'): u.PostMessageW(w.HWND(h), 0x10, 0, 0)
+    person.end(); yield wrong, f'{len(wrong)} of 8 times: {wrong[:2]}'
+    for h in shown('Asks for a file'): u.PostMessageW(w.HWND(h), 0x10, 0, 0)
+    program.join()
 
 
 def endings(shown=None):

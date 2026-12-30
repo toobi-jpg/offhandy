@@ -1,163 +1,70 @@
-//! The hand of the logo. It sits on the window in which the agent works, and its fingers do what the agent does: they type, click, or drum on the
-//! window while a step waits. The cursor is the same hand from above. scripts/hand.mjs writes the outlines and the joints.
+//! The hand of the logo. It comes up out of the window in which the agent works and holds the cursor. When there is something to do, it opens and lets
+//! the cursor go, and it takes it back at the end. scripts/hand.mjs draws it: see there how the numbers are ordered.
 
 use crate::view::art::{round, Image, Mask, CREAM, INK};
-use std::f64::consts::PI;
 use std::sync::LazyLock;
 
 type Point = (f64, f64);
 
-/// Time and finger of each key, over and over. Finger 0 is the forefinger.
-const KEYS: [(f64, usize); 16] = [
-    (0.1, 1),
-    (0.26, 0),
-    (0.4, 2),
-    (0.56, 0),
-    (0.7, 3),
-    (0.82, 1),
-    (1.12, 0),
-    (1.26, 2),
-    (1.38, 1),
-    (1.54, 0),
-    (1.78, 3),
-    (1.9, 2),
-    (2.04, 1),
-    (2.18, 0),
-    (2.46, 1),
-    (2.6, 0),
-];
-const KEYS_LAST: f64 = 2.9;
-const DRUM: [(f64, usize); 4] = [(0.2, 3), (0.31, 2), (0.42, 1), (0.54, 0)];
-const DRUM_LASTS: f64 = 1.5;
+const CURSOR: usize = 5;
+const TIP: Point = (150.0, 36.0); // of the cursor in the hand
+const LEFT: f64 = -8.0;
+const TOP: f64 = 2.0;
+const RIGHT: f64 = 448.0;
+const WRIST: f64 = 500.0; // where it ends
 
-const WRIST: Point = (360.0, 740.0);
-const DESK: f64 = 850.0; // where the fingertips rest
-const TIPS: [f64; 4] = [1165.0, 1010.0, 890.0, 775.0];
-const LIFTS: [f64; 4] = [98.0, 90.0, 60.0, 66.0];
-const LEFT: f64 = 170.0;
-const TOP: f64 = 330.0;
-const RIGHT: f64 = 1270.0;
-
-/// The size of the picture on a screen with 100 %, and how far below its top the fingertips are.
-pub const WIDTH: f64 = 122.0;
-const SCALE: f64 = WIDTH / (RIGHT - LEFT);
-pub const SEAT: f64 = (DESK - TOP) * SCALE;
-const EDGE: f64 = 2.3;
+/// The size of the picture on a screen with 100 %.
+pub const SEAT: f64 = 72.0;
+const SCALE: f64 = SEAT / (WRIST - TOP);
+pub const WIDTH: f64 = (RIGHT - LEFT) * SCALE;
+const EDGE: f64 = 1.8;
+/// The size of the cursor at work. In the hand it is 1.
+pub const FREE: f64 = 0.66;
+/// From here on the cursor can go.
+pub const LETS_GO: f64 = 0.8;
 
 struct Part {
-    finger: usize, // 4: none, 5: the sleeve
-    white: bool,   // the hand, or a cut in it
-    points: Vec<(Point, Point)>,
+    who: usize, // 0 to 3: a finger, 4: the hand, 5: the cursor
+    white: bool,
+    when: usize, // 0: always, 1: while it is more closed than open, 2: while it is more open
+    pictures: Vec<Vec<Point>>,
 }
 
-struct Model {
-    bones: Vec<[Point; 3]>,
-    parts: Vec<Part>,
-}
-
-fn numbers(data: &[u8]) -> impl Iterator<Item = f64> + '_ {
-    data.as_chunks().0.iter().map(|&two| i16::from_le_bytes(two) as f64)
-}
-
-static MODEL: LazyLock<Model> = LazyLock::new(|| {
-    let mut data = numbers(include_bytes!("hand.bin"));
-    let two = |data: &mut dyn Iterator<Item = f64>| (data.next().unwrap_or(0.0), data.next().unwrap_or(0.0));
-    let bones = (0..4).map(|_| [two(&mut data), two(&mut data), two(&mut data)]).collect();
+static MODEL: LazyLock<Vec<Part>> = LazyLock::new(|| {
+    let mut data = include_bytes!("hand.bin").as_chunks().0.iter().map(|&two| i16::from_le_bytes(two));
     let mut parts = Vec::new();
-    while let Some(finger) = data.next() {
-        let (white, count) = two(&mut data);
-        let points = (0..count as usize).map(|_| (two(&mut data), two(&mut data))).map(|(at, (a, b))| (at, (a / 1000.0, b / 1000.0)));
-        parts.push(Part { finger: finger as usize, white: white == 1.0, points: points.collect() });
+    while let Some(who) = data.next() {
+        let mut next = || data.next().unwrap_or(0);
+        let (white, when, pictures, points) = (next() == 1, next() as usize, next(), next());
+        let mut picture = |_| (0..points).map(|_| (next() as f64 / 10.0, next() as f64 / 10.0)).collect();
+        parts.push(Part { who: who as usize, white, when, pictures: (0..pictures).map(&mut picture).collect() });
     }
-    Model { bones, parts }
+    parts
 });
 
-fn ease(x: f64) -> f64 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * x * (x * (6.0 * x - 15.0) + 10.0)
-}
-
-fn turn((x, y): Point, middle: Point, by: f64) -> Point {
-    let ((sin, cos), (x, y)) = (by.sin_cos(), (x - middle.0, y - middle.1));
-    (middle.0 + x * cos - y * sin, middle.1 + x * sin + y * cos)
-}
-
-fn wrap(angle: f64) -> f64 {
-    angle.sin().atan2(angle.cos())
-}
-
-/// What the fingers do: how strongly they type and drum, from 0 to 1, and when the last click was.
-#[derive(Clone, Copy)]
-pub struct Work {
-    pub now: f64,
-    pub types: f64,
-    pub drums: f64,
-    pub click: f64,
-}
-
-impl Work {
-    /// The fingers that go down around now: the time since then, the finger, and how high it was.
-    fn presses(self) -> impl Iterator<Item = (f64, usize, f64)> {
-        let loops = move |keys: &'static [(f64, usize)], length: f64, strength: f64| {
-            keys.iter().map(move |&(at, finger)| ((self.now - at + 0.3).rem_euclid(length) - 0.3, finger, strength))
-        };
-        let click = [(self.now - self.click - 0.02, 0, 1.5)];
-        loops(&KEYS, KEYS_LAST, self.types).chain(loops(&DRUM, DRUM_LASTS, 0.8 * self.drums)).chain(click)
-    }
-}
-
-/// All parts of the hand at this moment, in the units of the drawing.
-fn posed(work: Work) -> Vec<(bool, Vec<Point>)> {
-    let (mut lean, mut down) = (25f64, -58f64);
-    let mut tips = TIPS.map(|x| (x, DESK));
-    for (since, finger, strength) in work.presses() {
-        // a finger goes up shortly before it comes down
-        let up = strength
-            * if !(-0.17..=0.0).contains(&since) {
-                0.0
-            } else if since < -0.07 {
-                ease((since + 0.17) / 0.1)
-            } else {
-                1.0 - ease((since + 0.07) / 0.07)
-            };
-        let hit = strength * (1.0 - (since - 0.02).abs() / 0.1).max(0.0);
-        tips[finger].0 += 10.0 * up;
-        tips[finger].1 -= LIFTS[finger] * up;
-        down += 7.0 * hit;
-        lean += 0.7 * hit;
-    }
-    // it breathes a little, so that it never looks frozen
-    down += 3.0 * (work.now * 2.1).sin();
-    let lean = lean * PI / 180.0;
-
-    let bends: Vec<(f64, f64)> = MODEL
-        .bones
-        .iter()
-        .zip(tips)
-        .map(|(&[knuckle, joint, tip], goal)| {
-            let goal = turn((goal.0, goal.1 - down), WRIST, -lean);
-            let (vx, vy) = (goal.0 - knuckle.0, goal.1 - knuckle.1);
-            let (ax, ay, bx, by) = (joint.0 - knuckle.0, joint.1 - knuckle.1, tip.0 - joint.0, tip.1 - joint.1);
-            let (a, b) = (ax.hypot(ay), bx.hypot(by));
-            let far = vx.hypot(vy).clamp((a - b).abs() + 2.0, a + b - 2.0);
-            let way = vy.atan2(vx);
-            let first = way - ((a * a + far * far - b * b) / 2.0 / a / far).acos();
-            let second = (far * way.sin() - a * first.sin()).atan2(far * way.cos() - a * first.cos());
-            let one = wrap(first - ay.atan2(ax));
-            (one, wrap(second - by.atan2(bx) - one))
-        })
-        .collect();
-
-    let place = |part: &Part, &(at, (first, second)): &(Point, Point)| {
-        let mut p = at;
-        if let (Some(&(one, two)), Some(bone)) = (bends.get(part.finger), MODEL.bones.get(part.finger)) {
-            p = turn(p, bone[1], two * second);
-            p = turn(p, bone[0], one * first);
+impl Part {
+    /// Its outline when it is open from 0 to 1. The first half of its pictures is for the closed hand and the second one for the open hand.
+    fn at(&self, open: f64) -> Option<Vec<Point>> {
+        let later = open >= 0.5;
+        if self.when == 1 && later || self.when == 2 && !later {
+            return None;
         }
-        let p = turn(p, WRIST, lean);
-        (p.0, p.1 + down)
-    };
-    MODEL.parts.iter().map(|part| (part.white, part.points.iter().map(|point| place(part, point)).collect())).collect()
+        let half = if self.when == 0 { self.pictures.len() / 2 } else { self.pictures.len() };
+        let place = (open * 2.0).fract() * half.saturating_sub(1) as f64;
+        let place = if open >= 1.0 { half.saturating_sub(1) as f64 } else { place };
+        let first = place as usize + if self.when == 0 && later { half } else { 0 };
+        let last = self.pictures.len() - 1;
+        let (a, b, k) = (&self.pictures[first.min(last)], &self.pictures[(first + 1).min(last)], place.fract());
+        Some(a.iter().zip(b).map(|(a, b)| (a.0 + (b.0 - a.0) * k, a.1 + (b.1 - a.1) * k)).collect())
+    }
+}
+
+/// What the hand does.
+#[derive(Clone, Copy, PartialEq)]
+pub struct Work {
+    pub up: f64, // how far it has come out of the window, from 0 to 1
+    pub open: f64,
+    pub holds: bool, // the cursor
 }
 
 /// An outline that lies further out on every side.
@@ -214,38 +121,40 @@ fn filled(width: i32, height: i32, shapes: impl IntoIterator<Item = (bool, Vec<P
     mask
 }
 
-/// The hand that sits on the window, ink with an edge of cream.
+/// Where the tip of the held cursor is in the picture.
+pub fn tip(s: f64, up: f64) -> Point {
+    ((TIP.0 - LEFT) * SCALE * s, ((TIP.1 - TOP) * SCALE + SEAT * (1.0 - up)) * s)
+}
+
+/// The hand, cream with an edge of ink. Its picture ends where the window begins.
 pub fn picture(s: f64, work: Work) -> Image {
-    let (width, height) = (round(WIDTH * s), round((SEAT + 6.0) * s));
-    let shapes: Vec<(bool, Vec<Point>)> = posed(work)
-        .into_iter()
-        .map(|(white, points)| (white, points.into_iter().map(|(x, y)| ((x - LEFT) * SCALE * s, (y - TOP) * SCALE * s)).collect()))
+    let (width, height) = (round(WIDTH * s), round(SEAT * s));
+    let place = |(x, y): Point| ((x - LEFT) * SCALE * s, ((y - TOP) * SCALE + SEAT * (1.0 - work.up)) * s);
+    // one finger opens after the other
+    let open: [f64; 5] = std::array::from_fn(|i| if i < 4 { (work.open * 1.15 - 0.05 * i as f64).clamp(0.0, 1.0) } else { work.open });
+    let parts = MODEL.iter().filter(|part| part.who != CURSOR || work.holds);
+    let shapes: Vec<(bool, Vec<Point>)> = parts
+        .filter_map(|part| Some((part.white, part.at(*open.get(part.who).unwrap_or(&0.0))?.into_iter().map(place).collect())))
         .collect();
     let edge = shapes.iter().filter(|shape| shape.0).map(|(_, points)| (true, grown(points, EDGE * s)));
     let mut image = Image::new(width, height);
-    image.paint(&filled(width, height, edge), 0, 0, CREAM, 1.0);
-    image.paint(&filled(width, height, shapes), 0, 0, INK, 1.0);
+    image.paint(&filled(width, height, edge), 0, 0, INK, 1.0);
+    image.paint(&filled(width, height, shapes), 0, 0, CREAM, 1.0);
     image
 }
 
-/// The cursor, and where its fingertip is.
-pub fn pointer(s: f64) -> (Image, i32) {
-    const UNIT: f64 = 48.0 / 900.0;
-    let tip = round(5.0 * s);
-    let mut data = numbers(include_bytes!("pointer.bin"));
-    let (mut ground, mut hand) = (Vec::new(), Vec::new());
-    while let (Some(kind), Some(count)) = (data.next(), data.next()) {
-        let place = |v: f64| tip as f64 + v * UNIT * s;
-        let points = (0..count as usize).filter_map(|_| Some((place(data.next()?), place(data.next()?)))).collect();
-        if kind == 2.0 {
-            ground.push((true, points))
-        } else {
-            hand.push((kind == 1.0, points))
-        }
-    }
-    let (width, height) = (round(48.0 * s), round(54.0 * s));
+/// The cursor, and where its tip is. It is the one from the hand: ink with a line of cream, and an edge of ink.
+pub fn pointer(s: f64, size: f64) -> (Image, i32) {
+    let scale = SCALE * s * size;
+    let (line, edge) = (19.0 * SCALE * s * size.max(0.8), 1.2 * s);
+    let tip = round((line + edge).ceil() + 1.0);
+    let form = MODEL.iter().find(|part| part.who == CURSOR && !part.white).and_then(|part| part.at(0.0)).unwrap_or_default();
+    let points: Vec<Point> = form.into_iter().map(|(x, y)| (tip as f64 + (x - TIP.0) * scale, tip as f64 + (y - TIP.1) * scale)).collect();
+    let far = |side: fn(&Point) -> f64| points.iter().map(side).fold(0.0, f64::max).ceil() as i32 + tip;
+    let (width, height) = (far(|p| p.0), far(|p| p.1));
     let mut image = Image::new(width, height);
-    image.paint(&filled(width, height, ground), 0, 0, CREAM, 1.0);
-    image.paint(&filled(width, height, hand), 0, 0, INK, 1.0);
+    for (grown, color) in [(line + edge, INK), (line, CREAM), (0.0, INK)] {
+        image.paint(&Mask::around(width, height, &points, grown), 0, 0, color, 1.0);
+    }
     (image, tip)
 }

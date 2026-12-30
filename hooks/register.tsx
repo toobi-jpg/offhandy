@@ -2,15 +2,17 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { OffhandyRun, OffhandyStep } from '../types'
-import { callsOf, failureOf, secondsOf, textOf, windowOf } from './calls'
+import { asksOf, callsOf, failureOf, textOf, windowOf } from './calls'
 import { RESTS, WORKS } from './hand'
 
+/** The calls after the last prompt, and those from before that still run. */
 const runs = atom({ plugin: 'offhandy', key: 'runs' } as const, [])
-const turn = atom({ plugin: 'offhandy', key: 'turn' } as const, 0)
-const opened = atom({ plugin: 'offhandy', key: 'opened' } as const, [])
+const isOpen = atom({ plugin: 'offhandy', key: 'isOpen' } as const, false)
+/** The turn is over. Before that a failure is no news for the user: the agent sees it and tries another way. */
+const isOver = atom({ plugin: 'offhandy', key: 'isOver' } as const, false)
 
 const LOOK = 250 // milliseconds between two looks at the running steps
-const KEPT = 200 // calls
+const SHOWN = 12 // lines in the open bar: more would push the chat away
 
 const MARK = { waits: '·', runs: '›', done: '✓', failed: '✗' } as const
 const COLOR = { waits: 'inactive', runs: 'text', done: 'text', failed: 'error' } as const // no other colour than the red of a failure, as in the live view
@@ -22,19 +24,42 @@ async function liveFile($: EngineInterface, name: string) {
   return `${home}/live/${session.replace(/[^\p{L}\p{N}-]/gu, '_')}.json`
 }
 
-/** What the closed line says: the step of this moment, and at the end what was done where. */
-function summary(all: OffhandyRun[]) {
-  const last = all.at(-1)!
-  if (last.state === 'runs') return (last.steps.findLast(step => step.state === 'runs') ?? last.steps[0])?.text ?? last.where
-  if (last.state === 'failed') return (last.failure ?? 'It did not work').slice(0, 160)
+/** What the bar says: the step of this moment, and at the end what was done where, or why the job ended with a failure. */
+function summary(all: OffhandyRun[], last: OffhandyRun, isBad: boolean) {
+  if (last.state === 'runs') {
+    const step = last.steps.findLast(step => step.state === 'runs') ?? last.steps[0]
+    return [last.where, step?.text].filter(Boolean).join(': ')
+  }
+  if (isBad) return last.failure ?? 'It did not work'
   const count = all.reduce((sum, run) => sum + run.steps.length, 0)
   const places = [...new Set(all.map(run => run.where).filter(Boolean))].join(', ')
   return `${count} ${count === 1 ? 'step' : 'steps'}${places && ` in ${places}`}`
 }
 
+type Line = { text: string; state?: OffhandyStep['state']; isBad?: boolean }
+
+/** The lines of the open bar: the steps under the window in which they were done. Only the call that ended the job with a failure is red and says why. */
+const linesOf = (all: OffhandyRun[], bad?: OffhandyRun) =>
+  all.flatMap((run, i): Line[] => [
+    ...(run.where && run.where !== all[i - 1]?.where ? [{ text: run.where }] : []),
+    ...run.steps.map(step => ({ ...step, isBad: run === bad && step.state === 'failed' })),
+    ...(run === bad && run.failure ? [{ text: run.failure, state: 'failed' as const, isBad: true }] : []),
+  ])
+
 export const register: Register = on => {
+  on('session.start', async ($, e, next) => {
+    await update($, runs, () => [])
+    return next(e)
+  })
+
   on('prompt.submit', async ($, e, next) => {
-    await update($, turn, number => (number ?? 0) + 1)
+    // after a word of the user in the middle, or the end of an agent, the job goes on
+    if (e.turnId === undefined && e.origin.kind !== 'task-notification') await update($, runs, all => (all ?? []).filter(run => run.state === 'runs'))
+    return next(e)
+  })
+
+  on('turn.complete', async ($, e, next) => {
+    await update($, isOver, () => true)
     return next(e)
   })
 
@@ -46,8 +71,9 @@ export const register: Register = on => {
     const change = (to: (run: OffhandyRun) => OffhandyRun) => update($, runs, all => (all ?? []).map(run => (run.id === id ? to(run) : run)))
     const startedAt = await $.clock.now()
     const steps = calls.flatMap(call => call.steps).map((text): OffhandyStep => ({ text, state: 'waits' }))
-    const run: OffhandyRun = { id, turn: await read($, turn), where: calls[0]!.where, steps, startedAt, seconds: 0, state: 'runs' }
-    await update($, runs, all => [...(all ?? []), run].slice(-KEPT))
+    const run: OffhandyRun = { id, where: calls[0]!.where, steps, startedAt, seconds: 0, state: 'runs' }
+    await update($, runs, all => [...(all ?? []), run])
+    await update($, isOver, () => false)
 
     const file = await liveFile($, calls[0]!.name)
     await $.fs.write(file, '[]').catch(() => undefined)
@@ -59,16 +85,19 @@ export const register: Register = on => {
     const timer = $.clock.every(LOOK, () => void look())
     let failure: string | undefined = 'It was stopped'
     let where = run.where
+    let asks = false
     try {
       const answer = await next(e)
       const text = answer.deny ?? answer.text ?? textOf(answer.result)
       where = windowOf(text) ?? where
+      asks = asksOf(text)
       failure = failureOf(text) ?? (answer.deny !== undefined || answer.isError === true ? text.trim().split('\n').at(-1) : undefined)
       return answer
     } finally {
       timer.cancel()
       await look()
       await $.fs.remove(file).catch(() => undefined)
+      if (asks) await update($, runs, all => (all ?? []).filter(run => run.id !== id)) // a question is no work
       await change(run => ({
         ...run,
         where,
@@ -77,70 +106,49 @@ export const register: Register = on => {
     }
   })
 
-  // One line stands for all calls after a prompt, where the last of them is. It opens to the steps.
-  on('ui.render', { component: 'ToolUse' }, async ($, e, next) => {
-    const { tool, input, isRunning, isErrored, output, tool_use_id: id } = e.props
-    const calls = callsOf(tool, input)
-    if (calls.length === 0) return next(e)
+  // One bar stands for all calls after a prompt, until the next one. It opens to the steps, which stand above it: so it stays where it was clicked.
+  on('ui.render', { component: 'AbovePrompt' }, async ($, e, next) => {
+    const all = await read($, runs)
+    if (e.props.hasSurvey || all.length === 0) return next(e)
     const { Box, Button, Text } = $.ui.resolve(e)
-    const known = await read($, runs)
-    const mine = known.find(run => run.id === id)
-    const all = mine ? known.filter(run => run.turn === mine.turn) : [fromBefore()]
-    if (all.at(-1)!.id !== id) return <Box />
-
-    // a call from before this mod was there
-    function fromBefore(): OffhandyRun {
-      const text = textOf(output)
-      const failure = failureOf(text)
-      const state = isRunning ? 'runs' : isErrored || failure ? 'failed' : 'done'
-      const steps = calls.flatMap(call => call.steps).map((text): OffhandyStep => ({ text, state: state === 'done' ? 'done' : 'waits' }))
-      return { id, turn: -1, where: windowOf(text) ?? calls[0]!.where, steps, startedAt: 0, seconds: secondsOf(text), state, ...(failure && { failure }) }
-    }
-
-    const { state } = all.at(-1)!
-    const key = mine?.turn ?? -1
-    const isOpen = (await read($, opened)).includes(key)
-    const seconds = all.reduce((sum, run) => sum + run.seconds, 0)
-    const text = summary(all)
     const { Svg } = e.surface === 'terminal' ? {} : $.ui.resolve(e)
+    const last = all.findLast(run => run.state === 'runs') ?? all.at(-1)! // agents can work beside each other
+    const bad = last.state === 'failed' && (await read($, isOver)) ? last : undefined
+    const state = last.state === 'failed' && !bad ? 'waits' : last.state
+    const text = summary(all, last, bad !== undefined)
+    const seconds = all.reduce((sum, run) => sum + run.seconds, 0)
+    const open = await read($, isOpen)
+    const lines = open ? linesOf(all, bad) : []
+    const most = e.surface === 'terminal' ? Math.max(1, Math.min(SHOWN, e.props.maxRows - 2)) : SHOWN
+    const earlier = Math.max(0, lines.length - most)
     return (
       <Box flexDirection="column">
-        <Button
-          key={`offhandy-${id}`}
-          plain
-          label={`Offhandy: ${text}`}
-          onPress={() => update($, opened, keys => (keys?.includes(key) ? keys.filter(other => other !== key) : [...(keys ?? []), key]))}
-        >
-          <Box gap="sm" alignItems="center">
-            {Svg ? <Svg source={state === 'runs' ? WORKS : RESTS} width={36} height={18} alt="" /> : <Text color={COLOR[state]}>{MARK[state]}</Text>}
-            <Text weight="semibold">Offhandy</Text>
-            {state === 'failed' ? <Text color="error">{text}</Text> : <Text dimColor>{text}</Text>}
-            <Text dimColor tabular>{seconds > 0 ? `${seconds.toFixed(1)} s` : ''}</Text>
-          </Box>
-        </Button>
-        {isOpen ? (
+        {open ? (
           <Box flexDirection="column" paddingLeft="lg">
-            {all.flatMap(run => run.steps).map(step => (
-              <Text dimColor>
-                <Text color={COLOR[step.state]}>{MARK[step.state]}</Text> {step.text}
-              </Text>
-            ))}
+            {earlier > 0 ? <Text dimColor>{`${earlier} earlier`}</Text> : null}
+            {lines.slice(earlier).map(line =>
+              line.state === undefined ? (
+                <Text weight="semibold" wrap="truncate-end">{line.text}</Text>
+              ) : (
+                <Text dimColor={!line.isBad} color={line.isBad ? 'error' : undefined}>
+                  {`${MARK[line.state]} ${line.text}`}
+                </Text>
+              ),
+            )}
           </Box>
         ) : null}
+        <Button key="offhandy" plain label={`Offhandy: ${text}`} onPress={() => update($, isOpen, open => !open)}>
+          <Box gap="sm" alignItems="center">
+            <Text dimColor>{open ? '▾' : '▸'}</Text>
+            {Svg ? <Svg source={state === 'runs' ? WORKS : RESTS} width={24} height={24} alt="" /> : <Text color={COLOR[state]}>{MARK[state]}</Text>}
+            <Box flexShrink={0}><Text weight="semibold">Offhandy</Text></Box>
+            <Box flexShrink={1} minWidth={0}>
+              {bad ? <Text color="error" wrap="truncate-end">{text}</Text> : <Text dimColor wrap="truncate-end">{text}</Text>}
+            </Box>
+            <Box flexShrink={0}><Text dimColor tabular>{seconds > 0 ? `${seconds.toFixed(1)} s` : ''}</Text></Box>
+          </Box>
+        </Button>
       </Box>
     )
   })
-
-  // the text that the command printed is for the model
-  on('ui.render', { component: 'ToolResult' }, async ($, e, next) => {
-    const isMine = (await read($, runs)).some(run => run.id === e.props.tool_use_id)
-    if (!isMine) return next(e)
-    const { Box } = $.ui.resolve(e)
-    return <Box />
-  })
-
-  // a group of calls would hide the line
-  on('ui.render', { component: 'ToolGroup' }, ($, e, next) =>
-    next(e.props.calls.some(call => callsOf(call.tool, call.input).length > 0) ? { ...e, props: { ...e.props, isExpanded: true } } : e),
-  )
 }

@@ -1,14 +1,18 @@
-//! The private pipe to Offhandy's own Chrome: calls of the DevTools protocol, and what Chrome reports about its pages.
+//! The private pipe to Offhandy's own Chrome, or the connection to a browser of the user: calls of the DevTools protocol, and what Chrome
+//! reports about its pages.
 
-use crate::engine::app::browsers::Own;
+use crate::engine::app::browsers;
 use crate::engine::text::{cut, quote};
-use crate::engine::{watch, win};
+use crate::engine::theirs::Guest;
+use crate::engine::{socket, watch, win};
 use crate::start::start;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs::{self, File};
-use std::io::{BufRead, BufReader, ErrorKind, Write};
+use std::io::{self, BufRead, BufReader, ErrorKind, Write};
+use std::iter::from_fn;
+use std::net::{Shutdown, TcpStream};
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,6 +32,8 @@ pub enum Fault {
     Unguarded,
     /// Chrome has ended.
     Closed,
+    /// The browser of the user has ended, or the connection to it.
+    Parted,
 }
 
 #[derive(Clone)]
@@ -50,6 +56,8 @@ pub struct Dialog {
     /// What stands in the field of a prompt().
     pub value: String,
     pub told: bool,
+    /// A step has answered it.
+    pub answered: bool,
 }
 
 pub struct Chooser {
@@ -84,6 +92,8 @@ pub struct Link {
     /// When its answer came, and later when it ended without a page. If a download begins instead, Chrome says so a moment later.
     pub no_page: Option<Instant>,
     pub dialog: Option<Dialog>,
+    /// What the page has asked when its browser, one of the user, has answered with Cancel and no step has.
+    pub canceled: Option<String>,
     pub chooser: Option<Chooser>,
     pub drag: Option<Value>,
     pub picture: Option<Value>,
@@ -93,6 +103,8 @@ pub struct Link {
     pub opens: Option<String>,
     /// The address for another program that page.js has kept the page from.
     pub outside: Option<String>,
+    /// The page has drawn something. Only looked at in a browser of the user.
+    pub drawn: bool,
     /// How many clicks and keys have come to each document, by its context.
     came: HashMap<i64, usize>,
     /// Whether the last click has come to the control that it was for.
@@ -106,7 +118,8 @@ pub struct Link {
 
 pub struct Target {
     pub id: String,
-    /// The first page in the row of pages that opened each other, also when some of them have closed.
+    /// The first page in the row of pages that opened each other, also when some of them have closed. "": the user has opened it from the page
+    /// of a job in their own browser.
     pub root: String,
 }
 
@@ -123,7 +136,8 @@ enum Stand {
     Comes(Instant),
     /// All of it is there.
     GetsName,
-    Saved(PathBuf),
+    /// None: a browser of the user has not said where.
+    Saved(Option<PathBuf>),
     /// Chrome, the server or the user has ended it.
     Stopped,
 }
@@ -157,20 +171,51 @@ pub struct State {
     pub closed: bool,
 }
 
+/// Where the calls go.
+enum To {
+    Pipe(File),
+    Socket(TcpStream),
+}
+
+impl To {
+    fn send(&mut self, mut message: Vec<u8>) -> io::Result<()> {
+        match self {
+            To::Pipe(pipe) => {
+                message.push(0);
+                pipe.write_all(&message)
+            }
+            // after a part of a frame the other end would understand nothing more
+            To::Socket(socket) => socket.write_all(&message).inspect_err(|_| _ = socket.shutdown(Shutdown::Both)),
+        }
+    }
+}
+
+/// What only Offhandy's own Chrome has.
+pub struct Own {
+    pub process: OwnedHandle,
+    /// Where Chrome saves, and the user's folder for downloads.
+    saves: PathBuf,
+    folder: PathBuf,
+}
+
+/// Nothing ends a browser of the user: there is no handle of its process.
+enum Whose {
+    Ours(Own),
+    Theirs(Guest),
+}
+
 pub struct Chrome {
     state: Mutex<State>,
     bell: Condvar,
-    to: Mutex<Option<File>>,
+    to: Mutex<Option<To>>,
     count: AtomicU64,
-    /// Its windows, and the page of a session that is known to have a tab in them, by its first tab. See watch.rs.
+    /// Its windows, and the page of a session that is known to have a tab in them, by its first tab. See watch.rs. In a browser of the user
+    /// only those that a job has opened.
     pub windows: Mutex<Vec<(isize, Option<String>)>>,
     /// When the user last had a page in front, since steps have last clicked or typed there. By its first tab, and not in `Page`: a long run
     /// keeps that one locked.
     pub visits: Mutex<HashMap<String, Instant>>,
-    /// Where Chrome saves, and the user's folder for downloads.
-    own: PathBuf,
-    folder: PathBuf,
-    pub process: OwnedHandle,
+    whose: Whose,
     pub pid: u32,
 }
 
@@ -195,7 +240,7 @@ const SWITCHES: [&str; 11] = [
 
 impl Chrome {
     /// `own` is where Chrome saves, also the packages that it fetches for itself. `folder` gets the files that a page has asked for.
-    pub fn start(browser: &Own, own: &Path, folder: &Path, more: &[String]) -> Result<Arc<Chrome>, String> {
+    pub fn start(browser: &browsers::Own, own: &Path, folder: &Path, more: &[String]) -> Result<Arc<Chrome>, String> {
         let pipes = win::pipe().and_then(|a| Ok((a, win::pipe()?)));
         let ((commands_in, commands), (events, events_out)) = pipes.map_err(|e| format!("Chrome did not start: {e}"))?;
         let handles = [commands_in.as_raw_handle(), events_out.as_raw_handle()];
@@ -206,32 +251,83 @@ impl Chrome {
         let (process, pid) = start(&browser.program, &args, None, &handles, Some(win::SHOW_NO_ACTIVATE))
             .map_err(|e| format!("Chrome did not start: {e}"))?;
         drop((commands_in, events_out)); // so that the pipe ends together with Chrome
-        let state = State { answers: HashMap::new(), targets: Vec::new(), links: HashMap::new(), downloads: HashMap::new(), closed: false };
-        let to = Mutex::new(Some(commands));
-        let chrome = Arc::new(Chrome {
-            state: Mutex::new(state),
-            bell: Condvar::new(),
-            to,
-            count: AtomicU64::new(1),
-            windows: Mutex::default(),
-            visits: Mutex::default(),
-            own: own.into(),
-            folder: folder.into(),
-            process,
-            pid,
-        });
+        let chrome = Chrome::new(To::Pipe(commands), Whose::Ours(Own { process, saves: own.into(), folder: folder.into() }), pid);
         let (reader, watcher) = (chrome.clone(), chrome.clone());
-        thread::spawn(move || reader.read(events));
+        thread::spawn(move || reader.read(BufReader::with_capacity(1 << 20, events).split(0).map_while(Result::ok)));
         thread::spawn(move || watch::watch(watcher));
         // Else Chrome could ask in a dialog of Windows where to save a file, or write over one with the same name.
         let downloads = json!({"behavior": "allowAndName", "downloadPath": own, "eventsEnabled": true});
         for (method, params) in [("Target.setDiscoverTargets", json!({"discover": true})), ("Browser.setDownloadBehavior", downloads)] {
             if chrome.call("", method, params, 15.0).is_err() {
-                unsafe { TerminateProcess(chrome.process.as_raw_handle(), 1) }; // else it would keep the profile, and no other one could start
+                if let Some(own) = chrome.own() {
+                    unsafe { TerminateProcess(own.process.as_raw_handle(), 1) };
+                    // else it would keep the profile, and no other one could start
+                }
                 return Err("Chrome did not start".into());
             }
         }
         Ok(chrome)
+    }
+
+    /// Goes on with an open connection to a browser of the user. Nothing in their settings changes.
+    pub fn of_user(socket: TcpStream, pid: u32) -> Result<Arc<Chrome>, String> {
+        let events = socket.try_clone().map_err(|e| e.to_string())?;
+        let chrome = Chrome::new(To::Socket(socket), Whose::Theirs(Guest::new(pid)), pid);
+        let reader = chrome.clone();
+        thread::spawn(move || {
+            let mut events = BufReader::with_capacity(1 << 20, events);
+            reader.read(from_fn(|| socket::message(&mut events, |frame| reader.give(frame))));
+            watch::leaves(&reader);
+        });
+        // Their files go on to where they want them, and Chrome tells of those of a job. A company can forbid that.
+        let _ = chrome.call("", "Browser.setDownloadBehavior", json!({"behavior": "default", "eventsEnabled": true}), 15.0);
+        if chrome.call("", "Target.setDiscoverTargets", json!({"discover": true}), 15.0).is_err() {
+            chrome.detach();
+            return Err("it does not answer".into());
+        }
+        Ok(chrome)
+    }
+
+    fn new(to: To, whose: Whose, pid: u32) -> Arc<Chrome> {
+        let state = State { answers: HashMap::new(), targets: Vec::new(), links: HashMap::new(), downloads: HashMap::new(), closed: false };
+        Arc::new(Chrome {
+            state: Mutex::new(state),
+            bell: Condvar::new(),
+            to: Mutex::new(Some(to)),
+            count: AtomicU64::new(1),
+            windows: Mutex::default(),
+            visits: Mutex::default(),
+            whose,
+            pid,
+        })
+    }
+
+    /// None for a browser of the user.
+    pub fn own(&self) -> Option<&Own> {
+        match &self.whose {
+            Whose::Ours(own) => Some(own),
+            Whose::Theirs(_) => None,
+        }
+    }
+
+    /// None for Offhandy's own Chrome.
+    pub fn guest(&self) -> Option<&Guest> {
+        match &self.whose {
+            Whose::Ours(_) => None,
+            Whose::Theirs(guest) => Some(guest),
+        }
+    }
+
+    pub fn is_theirs(&self) -> bool {
+        self.guest().is_some()
+    }
+
+    fn closed(&self) -> Fault {
+        if self.is_theirs() {
+            Fault::Parted
+        } else {
+            Fault::Closed
+        }
     }
 
     pub fn state(&self) -> MutexGuard<'_, State> {
@@ -261,10 +357,13 @@ impl Chrome {
         if !sid.is_empty() {
             message["sessionId"] = sid.into();
         }
-        let mut bytes = message.to_string().into_bytes();
-        bytes.push(0);
-        if let Some(pipe) = self.to.lock().unwrap().as_mut() {
-            let _ = pipe.write_all(&bytes); // when Chrome has ended, the reader notices it
+        let message = message.to_string().into_bytes();
+        self.give(if self.is_theirs() { socket::frame(socket::TEXT, &message) } else { message });
+    }
+
+    fn give(&self, message: Vec<u8>) {
+        if let Some(to) = self.to.lock().unwrap().as_mut() {
+            let _ = to.send(message); // when Chrome has ended, the reader notices it
         }
     }
 
@@ -286,11 +385,13 @@ impl Chrome {
     /// user, so it goes out only when Chrome has confirmed for the page and all its frames that it reports the dialog instead.
     pub fn input(&self, sid: &str, method: &str, params: Value) -> Result<u64, Fault> {
         let end = Instant::now() + Duration::from_secs(5);
+        let root = self.state().root_of(sid).map(str::to_string);
+        self.acts(&root.unwrap_or_default());
         let mut state = self.state();
         loop {
             let family = state.family(sid);
             if state.closed {
-                return Err(Fault::Closed);
+                return Err(self.closed());
             }
             if family.is_empty() {
                 return Err(Fault::Lost("the page has closed".into()));
@@ -329,7 +430,7 @@ impl Chrome {
                 return Ok(taken(answer, "/result"));
             }
             if state.closed {
-                break Fault::Closed;
+                break self.closed();
             }
             if !sid.is_empty() {
                 let Some(link) = state.links.get(sid) else { break Fault::Lost("the page has closed".into()) };
@@ -361,17 +462,24 @@ impl Chrome {
         running.into_iter().map(|(_, d)| d.name).collect()
     }
 
-    /// Ends Chrome and waits for that, because the next Chrome needs the same profile.
+    /// Ends Offhandy's own Chrome and waits for that, because the next Chrome needs the same profile.
     pub fn close(&self) {
+        let Some(own) = self.own() else { return };
         self.post("", "Browser.close", json!({}));
-        if !win::ended(&self.process, 5000) {
+        if !win::ended(&own.process, 5000) {
             self.to.lock().unwrap().take(); // without its pipe Chrome ends too
-            win::ended(&self.process, 5000);
+            win::ended(&own.process, 5000);
         }
     }
 
-    fn read(self: &Arc<Self>, events: File) {
-        let messages = BufReader::with_capacity(1 << 20, events).split(0).map_while(Result::ok);
+    /// Ends the connection to a browser of the user, and nothing else there.
+    pub fn detach(&self) {
+        if let Some(To::Socket(socket)) = self.to.lock().unwrap().as_ref() {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+    }
+
+    fn read(self: &Arc<Self>, messages: impl Iterator<Item = Vec<u8>>) {
         messages.filter_map(|message| parse(&message)).for_each(|message| self.receive(message));
         let mut state = self.state();
         state.closed = true;
@@ -396,6 +504,10 @@ impl Chrome {
             for call in calls.into_iter().flatten().filter(|call| **call == Some(id)) {
                 *call = None;
             }
+            // The answer to Target.createTarget. In a browser of the user nothing else tells which page is one of a job.
+            if let Some(id) = message["result"]["targetId"].as_str().filter(|id| state.targets.iter().all(|t| t.id != *id)) {
+                state.targets.push(Target { id: id.into(), root: id.into() });
+            }
             if let Some(place) = state.answers.get_mut(&id) {
                 *place = Some(message);
             } else if let Some(window) = message["result"]["targetId"].as_str() {
@@ -416,12 +528,12 @@ impl Chrome {
         let now = Instant::now();
         match method {
             "Target.targetCreated" | "Target.targetInfoChanged" if p["targetInfo"]["type"] == "page" => {
-                let info = &p["targetInfo"];
-                if !state.targets.iter().any(|t| info["targetId"] == t.id.as_str()) {
-                    let id = text(&info["targetId"]);
-                    let opener = info["openerId"].as_str().unwrap_or(&id);
-                    let root = state.targets.iter().find(|t| t.id == opener).map_or(opener, |t| &t.root).to_string();
-                    state.targets.push(Target { id, root });
+                let (info, theirs) = (&p["targetInfo"], self.is_theirs());
+                let Some(new) = state.admit(info, !theirs).filter(|new| theirs && !new.root.is_empty()) else { return };
+                if self.is_of_user(&new.root) {
+                    new.root.clear();
+                } else {
+                    self.place(&new.id, info["openerId"].as_str().unwrap_or(""));
                 }
             }
             "Target.targetDestroyed" => state.targets.retain(|t| p["targetId"] != t.id.as_str()),
@@ -433,6 +545,9 @@ impl Chrome {
                 let link = state.links.iter().find(|(id, link)| of(id, link));
                 let page = link.map_or(&frame, |(sid, link)| state.links.get(state.top(sid)).map_or(&link.target, |top| &top.target));
                 let root = state.targets.iter().find(|t| t.id == *page).map(|t| t.root.clone()).unwrap_or_default();
+                if self.is_theirs() && root.is_empty() {
+                    return; // a download of the user
+                }
                 let download = Download { root, name: text(&p["suggestedFilename"]), began: now, stand: Stand::Comes(now) };
                 state.downloads.entry(text(&p["guid"])).or_insert(download);
                 if let Some(link) = state.links.get_mut(sid) {
@@ -442,11 +557,15 @@ impl Chrome {
             "Browser.downloadProgress" if p["state"] == "completed" => {
                 let guid = text(&p["guid"]);
                 if let Some(download) = state.downloads.get_mut(&guid) {
+                    if self.is_theirs() {
+                        download.stand = Stand::Saved(p["filePath"].as_str().map(PathBuf::from));
+                        return;
+                    }
                     download.stand = Stand::GetsName;
                     let (chrome, name) = (self.clone(), download.name.clone());
                     // Nobody waits for this: to a folder on another drive it can take a while.
                     thread::spawn(move || {
-                        let file = give_name(&chrome.own, &chrome.folder, &guid, &name);
+                        let file = chrome.own().map(|own| give_name(&own.saves, &own.folder, &guid, &name));
                         if let Some(download) = chrome.state().downloads.get_mut(&guid) {
                             download.stand = Stand::Saved(file);
                         }
@@ -482,12 +601,14 @@ impl Chrome {
                     within: 0,
                     no_page: None,
                     dialog: None,
+                    canceled: None,
                     chooser: None,
                     drag: None,
                     picture: None,
                     leaving: false,
                     opens: None,
                     outside: None,
+                    drawn: false,
                     came: HashMap::new(),
                     clicked: false,
                     input: None,
@@ -542,6 +663,7 @@ impl Chrome {
                         (link.next_page, link.loaded, link.changed, link.began) = (None, false, now, Some(now));
                         (link.dialog, link.chooser, link.leaving, link.no_page, link.opens) = (None, None, false, None, None);
                         link.requests.clear();
+                        link.drawn = false;
                         self.guard(link, sid);
                     }
                     // On a busy PC the process of a new page can crash before the page is there, and then the tab stays empty.
@@ -562,9 +684,16 @@ impl Chrome {
                             text: text(&p["message"]),
                             value: text(&p["defaultPrompt"]),
                             told: false,
+                            answered: false,
                         });
                     }
-                    "Page.javascriptDialogClosed" => (link.dialog, link.changed) = (None, now),
+                    "Page.javascriptDialogClosed" => {
+                        link.changed = now;
+                        let asks = |d: &Dialog| !d.answered && matches!(&*d.kind, "confirm" | "prompt");
+                        if let Some(dialog) = link.dialog.take().filter(|d| self.is_theirs() && p["result"] != true && asks(d)) {
+                            link.canceled = Some(dialog.text);
+                        }
+                    }
                     "Page.fileChooserOpened" => {
                         let chooser = Chooser {
                             sid: sid.to_string(),
@@ -618,16 +747,16 @@ impl Chrome {
     fn prepare(&self, link: &mut Link, sid: &str) {
         self.post(sid, "Page.enable", json!({})); // the guard works only after it
         self.guard(link, sid);
+        // there before the listeners of the page, see `leaves`
+        let first = if self.is_theirs() { "offhandy.leaves(false);" } else { "" };
+        let script = [include_str!("page.js"), first].concat();
         for (method, params) in [
             ("Runtime.enable", json!({})),
             ("DOM.enable", json!({})),
             ("Network.enable", json!({"maxTotalBufferSize": 0, "maxResourceBufferSize": 0})),
             ("Runtime.addBinding", json!({"name": "offhandyChanged", "executionContextName": WORLD})),
             ("Runtime.addBinding", json!({"name": "offhandyCame", "executionContextName": WORLD})),
-            (
-                "Page.addScriptToEvaluateOnNewDocument",
-                json!({"source": include_str!("page.js"), "worldName": WORLD, "runImmediately": true}),
-            ),
+            ("Page.addScriptToEvaluateOnNewDocument", json!({"source": script, "worldName": WORLD, "runImmediately": true})),
             ("Emulation.setFocusEmulationEnabled", json!({"enabled": true})),
         ] {
             self.post(sid, method, params);
@@ -643,6 +772,19 @@ impl Chrome {
 }
 
 impl State {
+    /// Notes a page that is new, and returns it. `all`: also one that no known page has opened. In a browser of the user that one is not for us,
+    /// so nothing of it is kept.
+    fn admit(&mut self, info: &Value, all: bool) -> Option<&mut Target> {
+        let (id, opener) = (info["targetId"].as_str().unwrap_or(""), info["openerId"].as_str());
+        if self.targets.iter().any(|t| t.id == id) {
+            return None;
+        }
+        let root = self.targets.iter().find(|t| opener == Some(&t.id)).map(|t| t.root.clone());
+        let root = root.or(all.then(|| opener.unwrap_or(id).to_string()))?;
+        self.targets.push(Target { id: id.into(), root });
+        self.targets.last_mut()
+    }
+
     pub fn answered(&self, id: u64) -> bool {
         self.answers.get(&id).is_some_and(Option::is_some)
     }
@@ -666,7 +808,13 @@ impl State {
     pub fn downloaded(&mut self, root: &str) -> Vec<String> {
         let ended = self.downloads.extract_if(|_, d| d.root == root && matches!(d.stand, Stand::Saved(_) | Stand::Stopped));
         let line = |(_, d): (String, Download)| match d.stand {
-            Stand::Saved(file) => format!("downloaded: \"{}\"", file.display()),
+            Stand::Saved(Some(file)) => format!("downloaded: \"{}\"", file.display()),
+            Stand::Saved(None) => {
+                format!(
+                    "downloaded: {}. The user's browser has saved it where it saves all files, and does not say where",
+                    quote(&d.name, 90)
+                )
+            }
             _ => format!("note: the download of {} was stopped and is not saved", quote(&d.name, 90)),
         };
         ended.map(line).collect()
@@ -683,6 +831,12 @@ impl State {
             sid = parent;
         }
         sid
+    }
+
+    /// The first tab of the page with this session: see `Target`.
+    pub fn root_of(&self, sid: &str) -> Option<&str> {
+        let page = &self.links.get(self.top(sid))?.target;
+        self.targets.iter().find(|t| t.id == *page).map(|t| t.root.as_str())
     }
 
     /// The page with this session and the frames of other sites in it, the page first.
@@ -808,6 +962,7 @@ fn parse(bytes: &[u8]) -> Option<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::net::{Ipv4Addr, TcpListener};
     use std::{env, process};
 
     #[test]
@@ -846,13 +1001,56 @@ mod tests {
             (Stand::Comes(before(5)), true, false),
             (Stand::Comes(before(61)), false, false),
             (Stand::GetsName, true, true),
-            (Stand::Saved("a.txt".into()), false, false),
+            (Stand::Saved(None), false, false),
             (Stand::Stopped, false, false),
         ] {
             let download = Download { root: "A".into(), name: "a.txt".into(), began: before(61), stand };
             let downloads = HashMap::from([("1".to_string(), download)]);
             let state = State { answers: HashMap::new(), targets: Vec::new(), links: HashMap::new(), downloads, closed: false };
             assert_eq!((state.downloading(Some("A")), state.downloading(Some("B")), state.gets_name("A")), (runs, false, gets_name));
+        }
+    }
+
+    #[test]
+    fn the_pages_of_the_user_are_not_noted() {
+        let page = |id: &str, opener: Option<&str>| json!({"targetId": id, "openerId": opener, "title": "private"});
+        let of_job = || Target { id: "job".into(), root: "job".into() };
+        let mut state =
+            State { answers: HashMap::new(), targets: vec![of_job()], links: HashMap::new(), downloads: HashMap::new(), closed: false };
+        assert!(state.admit(&page("mail", None), false).is_none() && state.admit(&page("link", Some("mail")), false).is_none());
+        assert!(state.admit(&page("job", None), false).is_none(), "it is known already");
+        for (id, opener) in [("small", "job"), ("next", "small")] {
+            assert_eq!(state.admit(&page(id, Some(opener)), false).unwrap().root, "job");
+        }
+        // the user has opened one from the page of the job, and then another one from that
+        state.admit(&page("tab", Some("job")), false).unwrap().root.clear();
+        assert_eq!(state.admit(&page("tab 2", Some("tab")), false).unwrap().root, "");
+        assert_eq!(state.of("job"), ["job", "small", "next"]);
+        // in Offhandy's own Chrome all count
+        assert_eq!(state.admit(&page("mail", None), true).unwrap().root, "mail");
+        assert_eq!(state.admit(&page("late", Some("gone")), true).unwrap().root, "gone");
+    }
+
+    #[test]
+    fn a_question_that_the_browser_has_canceled_is_kept() {
+        let door = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let socket = TcpStream::connect(door.local_addr().unwrap()).unwrap();
+        let chrome = Chrome::new(To::Socket(socket), Whose::Theirs(Guest::new(0)), 0);
+        let tell = |sid: &str, method: &str, params: Value| chrome.receive(json!({"method": method, "sessionId": sid, "params": params}));
+        tell("", "Target.attachedToTarget", json!({"sessionId": "s", "targetInfo": {"targetId": "job", "type": "page"}}));
+        for (kind, answered, result, kept) in [
+            ("confirm", false, false, true),
+            ("prompt", false, false, true),
+            ("confirm", true, false, false),
+            ("confirm", false, true, false),
+            ("alert", false, false, false),
+        ] {
+            tell("s", "Page.javascriptDialogOpening", json!({"type": kind, "message": "Sure?"}));
+            chrome.state().links.get_mut("s").unwrap().dialog.as_mut().unwrap().answered = answered;
+            tell("s", "Page.javascriptDialogClosed", json!({"result": result}));
+            let mut state = chrome.state();
+            let link = state.links.get_mut("s").unwrap();
+            assert!(link.dialog.is_none() && link.canceled.take().is_some() == kept, "{kind} {answered} {result}");
         }
     }
 

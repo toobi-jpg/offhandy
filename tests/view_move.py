@@ -20,7 +20,7 @@ def within(seconds, test):
 R.Guard().start()
 page, other = window('page', 100, 100, 1100, 700), window('other', 800, 20, 200, 60)
 p = start()
-tell = lambda **m: send(p, job='a', **m)
+tell = lambda **m: send(p, job='a', steps=True, **m)
 FRAME = ['Right', 'Left', 'Bottom', 'Top']
 try:
     for line in b'no json', b'[1]', b'5', b'{}', b'{"op":"step"}', b'{"op":"rect","job":"a","n":9}', b'{"op":"what","job":"a"}', b'\xff\xfe':
@@ -30,7 +30,7 @@ try:
     tell(op='job', window=page), tell(op='step', n=1, kind='type', verb='Type in', text='Title \U0001f600 title'), tell(op='rect', n=1, rect=[300, 200, 700, 240])
     for wrong in ([1, 2], 'x', [None] * 4, [1e30, 0, 0, 0]):
         tell(op='rect', n=1, rect=wrong)
-    check('it shows after wrong messages', within(3, lambda: len(layers_there()) == 7), f'{(time.perf_counter() - began) * 1000:.0f} ms {list(layers_there())}')
+    check('it shows after wrong messages', within(3, lambda: len(layers_there()) >= 7), f'{(time.perf_counter() - began) * 1000:.0f} ms {list(layers_there())}')
     time.sleep(.6)
     check('order from the top', list(layers_there()) == ['Cursor', 'Hand', 'Card', 'Box', *FRAME], list(layers_there()))
     names = [cls(h) for h in order()]
@@ -80,9 +80,9 @@ try:
     check('closed: only the card and the hand on it, in the corner', list(layers_there()) == ['Hand', 'Card'] and in_corner(layers_there()['Card']), [(n, rect(h)) for n, h in layers_there().items()])
     # a run that has no window yet
     late = window('late', 100, 100, 900, 600)
-    tell(op='rest', state='done'), send(p, op='step', job='session', n=5, kind='open', verb='Open', text='example.com')
+    tell(op='rest', state='done'), send(p, op='step', job='session', steps=True, n=5, kind='open', verb='Open', text='example.com')
     time.sleep(.5)
-    send(p, op='move', job='session', to=late), send(p, op='job', job=late, window=late)
+    send(p, op='move', job='session', steps=True, to=late), send(p, op='job', job=late, steps=True, window=late)
     time.sleep(.5)
     check('the steps go to the window that opened', set(FRAME) <= set(layers_there()), list(layers_there()))
     over = window('over', 0, 60, 1100, 300)
@@ -90,6 +90,22 @@ try:
     u.DestroyWindow(over)
     time.sleep(.5)
     check('nothing covers it: the card is not above the windows that come', not in_corner(layers_there()['Card']) and not topmost(), [cls(h) for h in order()])
+    send(p, op='step', job=late, n=6, kind='click', verb='Click', text='Bare'), time.sleep(.5)
+    r, bare = rect(late), layers_there()
+    check('without the setting steps: the hand stands on the window, and there is no card', 'Card' not in bare and abs(rect(bare['Hand'])[3] - r[1]) < 5 and r[0] < rect(bare['Hand'])[0] < r[2], [(n, rect(h)) for n, h in bare.items()])
+    over = window('over', 0, 60, 1100, 300); time.sleep(.6)
+    bare = layers_there(); r = rect(bare['Hand']) if 'Hand' in bare else None
+    check('covered: only the hand is in the corner, on the taskbar', 'Card' not in bare and r and in_corner(bare['Hand']), r)
+    u.DestroyWindow(over); time.sleep(.5)
+    # a menu of the app, which has no title bar and is larger than the window at the bottom
+    hands = lambda: [rect(h) for h in order() if cls(h) == 'OffhandyView_Hand']
+    menu = u.CreateWindowExW(0x08000080, 'Static', '', 0x90800000, 300, 200, 300, 700, late, None, None, None); u.SetWindowPos(menu, 0, 0, 0, 0, 0, 0x13)
+    send(p, op='job', job=menu, window=menu), send(p, op='step', job=menu, n=7, kind='click', verb='Click', text='In the menu'), send(p, op='rect', job=menu, n=7, rect=[320, 820, 580, 850])
+    there = lambda: (lambda r: r and 320 < r[0] + 5 < 580 and 820 < r[1] + 5 < 850)('Cursor' in layers_there() and rect(layers_there()['Cursor'])); arrived, few, r = within(2, there), hands(), rect(late)
+    check('a menu: the one hand stays on the window, and its cursor goes into the menu', arrived and len(few) == 1 and abs(few[0][3] - r[1]) < 5, (few, r))
+    o = order(); check('the cursor is above the menu', o.index(layers_there()['Cursor']) < o.index(menu), [cls(h) for h in o])
+    u.DestroyWindow(menu), send(p, op='end', job=menu, n=7, ok=True), send(p, op='rest', job=menu, state='done')
+    check('the menu has closed: the job ends all the same', within(4, lambda: not layers_there()), list(layers_there()))
     u.DestroyWindow(late)
     check('the front is as before', u.GetForegroundWindow() == front)
     check('it still runs', p.poll() is None)

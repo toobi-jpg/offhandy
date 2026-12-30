@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/banner.svg" width="420" alt="The logo of Offhandy: a hand that types and moves a mouse">
+  <img src="assets/banner.svg" width="240" alt="The logo of Offhandy: a hand that holds a cursor">
 </p>
 
 <h1 align="center">Offhandy</h1>
@@ -16,19 +16,19 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero.svg" width="880" alt="You write the next feature. Your agent ships the last one. In front, an editor with code. In the window behind it, a hand submits a release. Websites, against the next best tool: −45% time. −51% cost. −71% tokens. While you type: 0 letters lost.">
+  <img src="assets/hero.svg" width="880" alt="On websites, against the next best tool: 45% less time. 51% less cost. 71% fewer tokens.">
 </p>
 
 <p align="center">
-  <strong>Background computer use for Windows.</strong> Your AI agent uses websites and desktop apps while you work.<br>
-  <sub>Measured in Claude Code with Sonnet 5.6: 16 jobs on websites, once each, against four browser tools, and 2 jobs in our test apps, twice each, while a script typed. <a href="#numbers">Details</a>.</sub>
+  <strong>Faster, cheaper computer use for Windows.</strong> Your AI agent clicks, types and fills in forms on websites and in desktop apps.<br>It works in the background, while you keep your mouse and keyboard.<br>
+  <sub>Measured in Claude Code with Sonnet 5.6: 16 jobs on websites, once each, against four browser tools. <a href="#numbers">Details</a>.</sub>
 </p>
 
 ---
 
 <p align="center">
-  <img src="assets/demo.gif" width="880" alt="Screen recording. A script types Python in VS Code, in the place of a person. In the window behind it, Offhandy, shown as a drawn hand, clicks through the menus of Audacity, and the sound wave grows.">
-  <br><sub>You write code. Behind it, Offhandy makes a recording louder with one command. Real time, in a virtual machine: a script does the typing. The 5.4 seconds are the command alone, without the time that the model needs. The job was rehearsed, so Offhandy knew where the menus are.</sub>
+  <img src="assets/demo.gif" width="880" alt="Screen recording. The prompt in Claude Code says: Repeat Normalize on the interview in Audacity. On the window of Audacity, a drawn hand lets its cursor go, and the cursor clicks through the menus. The sound wave grows, and Claude answers.">
+  <br><sub>One prompt in Claude Code, and a quiet recording gets louder in Audacity. A real session with Sonnet 5.6, not cut and in real time: 12 seconds from the prompt to the answer. Recorded in a virtual machine, where a script typed the prompt. Offhandy knew the places in the menus from an earlier job.</sub>
 </p>
 
 ---
@@ -124,13 +124,9 @@ The tokens in the picture at the top are all that the model read and wrote, also
 
 [The method, the runs of this round and the limits](benchmarks/README.md)
 
-## Before / after
+## While you type
 
-<p align="center">
-  <img src="assets/before-after.svg" width="880" alt="You type. Your agent works. ok-use: 164 of 2,421 letters lost. Offhandy: 0 of 372 letters lost.">
-</p>
-
-Some tools take the front window to click, and what you type then goes there. Others wait until you stop. Here a script types without a pause, on the keyboard of a virtual machine, while the agent does two jobs in our test apps, twice each. We ran this a few hours before the big round, with an older version of Offhandy. The picture counts the letters of all runs, and its text is from the run in which the most got lost.
+Some tools take the front window to click, and what you type then goes there. Others wait until you stop. Here a script types without a pause, on the keyboard of a virtual machine, while the agent does two jobs in our test apps, twice each. We ran this a few hours before the big round, with an older version of Offhandy.
 
 <!-- typing -->
 
@@ -157,10 +153,10 @@ When a job in an app is done, Offhandy keeps the steps that worked, with the nam
 ## You see every step
 
 <p align="center">
-  <img src="assets/steps.svg" width="880" alt="The chat of Claude Code. The user asks: Switch Windows to dark mode. One line says: Offhandy, 2 steps in Settings, 1.8 s. Opened, it lists the two steps.">
+  <img src="assets/steps.svg" width="880" alt="Claude Code. The user asks: Switch Windows to dark mode. A bar above the prompt says: Offhandy, 2 steps in Settings, 1.8 s. Opened, it lists the two steps.">
 </p>
 
-In Claude Code, one line in the chat shows what the hand is doing. Click it to see all steps. On your screen, the hand sits on the window in which the agent works, a thin frame marks that window, and a small card names the step. With one screen, the windows of the agent stay behind yours. When yours cover them, the hand and the card show in a corner of the screen. With two or more, websites and covered apps go to a side screen, where you can watch.
+In Claude Code, a bar above the prompt shows what the hand is doing. Click it to see all steps. On your screen, the hand stands on the window in which the agent works, and a thin frame marks that window. The hand lets its cursor go to do the clicks. A small card can name each step there: `offhandy config steps on`. You choose [where it works](docs/settings.md): automatically, in the background, or in front where you can watch. The agent asks once, and "do it in the background" in a request counts for that job. With one screen, the windows of the agent stay behind yours, unless you chose "in front". When yours cover them, the hand shows in a corner of the screen. With two or more, websites and covered apps go to a side screen, where you can watch.
 
 ## How it works
 
@@ -182,7 +178,7 @@ Then it does the whole page with one command, which you never have to type:
 offhandy page --set "What's new" "Works offline" --set "Release at once" on --click "Submit" --wait "In review"
 ```
 
-Offhandy opens websites in its own browser, with a profile that is separate from yours. When a site needs your sign-in, the agent opens a new window in your Edge, Chrome or Brave, but not while you work in that browser. In apps it uses UI Automation, the part of Windows that screen readers use. It is one program of about 3.5 MB, without an account, admin rights or telemetry. [docs/design.md](docs/design.md) has the details.
+Offhandy opens websites in its own browser, with a profile that is separate from yours. When a site needs your sign-in, the agent opens a new window in your Edge, Chrome or Brave. It works there beside you when you have switched on [remote debugging](SECURITY.md#your-own-edge-chrome-and-brave), and else not while you work in that browser. In apps it uses UI Automation, the part of Windows that screen readers use. It is one program of about 3.5 MB, without an account, admin rights or telemetry. [docs/design.md](docs/design.md) has the details.
 
 ## Install
 
@@ -209,7 +205,7 @@ Then start a new session. That is all.
 
 | Agent | What it gets | Models that we tested |
 |---|---|---|
-| **Claude Code**, in the terminal and in the desktop app | The tool, a skill, a mod for the line in the chat, and an agent for [`hands`](docs/limits.md#hands-the-real-mouse-and-keyboard), which is off at first | Haiku 5.5, Sonnet 5.6, Opus 5.6 |
+| **Claude Code**, in the terminal and in the desktop app | The tool, a skill, a mod for the bar above the prompt, and an agent for [`hands`](docs/limits.md#hands-the-real-mouse-and-keyboard), which is off at first | Haiku 5.5, Sonnet 5.6, Opus 5.6 |
 | **Codex** | The tool and the skill | gpt-5.6-terra, gpt-6-luna |
 | **Antigravity** | The tool and the skill | Gemini 4 Hydrogen, Gemini 4 Neon, Gemini Helium |
 | **Claude Desktop, Cursor** and other MCP clients | The tool | None yet |

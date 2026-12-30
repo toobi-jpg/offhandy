@@ -236,7 +236,8 @@ fn run(number: u64, args: &[String], session: &str) -> Value {
     } else if lines.iter().all(String::is_empty) {
         lines = vec!["done (no output)".into()]; // --done says nothing, and an empty text is an error for some clients
     }
-    let mut answer = said(&lines.join("\n"), done != Ok(0));
+    let asks = lines.iter().any(|line| line.starts_with("ASK THE USER FIRST")); // no error, only a question before the job
+    let mut answer = said(&lines.join("\n"), done != Ok(0) && !asks);
     answer["content"].as_array_mut().unwrap().extend(pictures);
     answer
 }

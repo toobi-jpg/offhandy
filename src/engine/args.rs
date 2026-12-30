@@ -1,5 +1,27 @@
 //! The command line: a window and steps in order.
 
+/// Where the windows of a job stand: the setting `where`, or --where for one job.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Where {
+    /// On the side screen, but a minimized one stays minimized.
+    Auto,
+    /// Where they are, and a new one behind the others.
+    Background,
+    /// Where the user sees them, also from minimized and with one screen.
+    Front,
+}
+
+impl Where {
+    pub fn of(text: &str) -> Option<Where> {
+        match text.to_lowercase().as_str() {
+            "auto" => Some(Where::Auto),
+            "background" => Some(Where::Background),
+            "front" => Some(Where::Front),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct Job {
     pub window: Option<String>,
@@ -8,10 +30,11 @@ pub struct Job {
     pub close: bool,
     /// Seconds between two looks, minutes in all.
     pub every: Option<(f64, f64)>,
+    pub place: Option<Where>,
 }
 
 /// The steps with the least and the largest number of values.
-const STEPS: [(&str, usize, usize); 35] = [
+const STEPS: [(&str, usize, usize); 36] = [
     ("list", 0, 1),
     ("read", 0, 1),
     ("look", 0, 0),
@@ -47,6 +70,7 @@ const STEPS: [(&str, usize, usize); 35] = [
     ("done", 0, 0),
     ("close", 0, 0),
     ("every", 1, 2),
+    ("where", 1, 1),
 ];
 
 fn step(arg: &str) -> Option<&'static (&'static str, usize, usize)> {
@@ -85,6 +109,9 @@ pub fn parse(argv: &[String]) -> Result<Job, String> {
         match *name {
             "done" => job.done = true,
             "close" => job.close = true,
+            "where" => {
+                job.place = Some(Where::of(&values[0]).ok_or("argument --where: it takes auto, background or front")?);
+            }
             "every" => job.every = Some((number(&values[0])?, values.get(1).map_or(Ok(60.0), number)?)),
             _ => {
                 if matches!(*name, "wait" | "gone") {
@@ -153,6 +180,8 @@ mod tests {
         assert_eq!(parsed(&["--type=page", "a=b"]).unwrap().steps, [("type", vec!["page".to_string(), "a=b".into()])]);
         assert_eq!(parsed(&["--clipboard=page", "--clipboard=--done"]).unwrap().steps.len(), 2);
         assert_eq!(parsed(&["--every", "120", "--look"]).unwrap().every, Some((120.0, 60.0)));
+        let job = parsed(&["My app", "--where", "Background", "--click", "OK"]).unwrap();
+        assert!(job.place == Some(Where::Background) && job.steps.len() == 1);
     }
 
     #[test]
@@ -169,6 +198,7 @@ mod tests {
             (&["page", "--wait", "Done", "soon"], "invalid number: 'soon'"),
             (&["page", "--wait", "!Error"], "needs the text of the good end too"),
             (&["page", "--every", "-1"], "invalid number"),
+            (&["page", "--where", "behind"], "auto, background or front"),
         ] {
             assert!(parsed(line).is_err_and(|error| error.contains(words)), "{line:?}");
         }

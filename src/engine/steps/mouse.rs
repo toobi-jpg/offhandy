@@ -19,8 +19,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_KEYDOWN, WM_K
 
 /// Closes the menu that Chrome opens over the windows of the user when the page has kept its right click from everybody else. A new window with a
 /// page is none: another session can open one at this moment.
-fn close_new(pid: u32, before: &[isize]) {
-    let is_menu = |w: &isize| win::process_of(*w) == pid && !before.contains(w) && !win::is_window_of(*w, pid);
+fn close_new(pid: u32, before: &[isize], of: Option<isize>) {
+    let its = |w: &isize| of.is_none_or(|main| desk::owner(*w) == main);
+    let is_menu = |w: &isize| win::process_of(*w) == pid && !before.contains(w) && !win::is_window_of(*w, pid) && its(w);
     let (end, mut seen) = (Instant::now() + seconds(1.0), false);
     while Instant::now() < end {
         match desk::windows(&[]).into_iter().find(is_menu) {
@@ -163,12 +164,13 @@ impl Run<'_> {
     /// A right click, for a menu of the page itself. The one of Chrome would open over the windows of the user.
     pub fn right(&mut self, name: &str) -> Result<(), Stop> {
         let (what, aim) = self.place(name, true)?;
-        let (pid, before) = (self.chrome()?.pid, self.lines_now());
+        let (chrome, before) = (self.chrome()?, self.lines_now());
         let windows = desk::windows(&[]);
         self.press_as(&aim, Press::Right)?;
         if let Some(Ok(own)) = aim.hit.as_ref().map(|hit| self.ask(hit, "own_menu", &[])) {
             if own.is_null() {
-                close_new(pid, &windows);
+                let of = self.tab().map(|tab| tab.window).filter(|_| chrome.is_theirs()); // the user can have opened a menu in another window
+                close_new(chrome.pid, &windows, of);
             }
             if own != true {
                 self.settle()?;

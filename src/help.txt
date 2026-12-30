@@ -27,7 +27,10 @@ in any window at the same time.
   edge --open https://example.com --list the same in a new window of the USER'S own Edge, for a site that needs their sign-ins or
                                          refuses Offhandy's Chrome. "edge" is that window from then on, and the next edge --open
                                          goes on in it. Not while they work in Edge or on the empty desktop: then it fails, and
-                                         --open without edge or a later try is the way.
+                                         --open without edge or a later try is the way. For good: ask the user whether they want
+                                         to switch on remote debugging in edge://inspect/#remote-debugging (chrome://, brave://).
+                                         Then all steps work there beside them, as in Offhandy's Chrome. The browser asks them
+                                         first, and only they press Allow: the step waits 60 s for it.
   chrome --open https://example.com --list
                                          the same in the user's own Chrome, when they have no sign-in for the site in Edge. Not
                                          while they work in Chrome. A browser that does not run is started behind their windows.
@@ -106,11 +109,16 @@ STEPS, one run for a whole form or page. Never one run per step, and no sleep be
                      pixels of the screen, with the frame. The output says what the window is then. It goes behind the user's windows and not to
                      the side screen, and it stays so after --done. Browsers and apps from the Store are not minimized: they would
                      come up in front.
+  --where PLACE      where the windows of this job stand, until its --done: background (nothing on the screens moves), front (the
+                     window comes up where the user sees it, also from minimized and with one screen, and their keyboard stays
+                     theirs) or auto (the side screen, but a minimized app stays minimized). Say it in the first call of a job when
+                     the user says where: "in the background", "behind", "so that I can watch". Else their setting where counts.
   --front            brings the window of this run in front of the user, also from minimized. Only when they want to see it ("open ...",
                      "show me ..."), and as the last step: the window is theirs then, and no other step ever comes to the front. It waits up to
                      10 s until they have not touched the keyboard or the mouse for 1 s, and fails when they do not stop or when a game or
                      a film fills their screen. Leave out --done then: the job is not over. A page in Offhandy's Chrome stays while
-                     they have it in front, and for an hour after they have left it.
+                     they have it in front, and for an hour after they have left it. When it would cover the window that they have in
+                     front, the two share that screen: theirs on the left, this one on the right, unless --size has given it a size.
   --wait "A|B|!C" 90 until the page shows one of the texts, at most 90 s (default 60, never more than 120); a text after !
                      stops the run. Name every outcome, also the errors. A text here and the NAME of a step count from the start of
                      a word, in any case. Only here a text of 5 letters or more that begins with a small letter may lack its
@@ -169,22 +177,23 @@ A failed step stops the run, and the output says why. Look at the page before yo
 output names the ones that come close.
 Not possible: passwords (the user signs in with --sign-in) and links to other programs (mailto:, tel:). --hover, --back, --forward, --reload, --tab, --save and questions
 of a page work only in Offhandy's own Chrome, not in apps, edge and chrome. --right and --drag do not work in edge and chrome. In edge and chrome --key takes no function keys and nothing
-with ctrl, shift or alt. Nothing types on a sign-in page there: ask the user to sign in in that window. It stands on the leftmost side
+with ctrl, shift or alt. When a site wants a sign-in there, ask the user to do it in that window. It stands on the leftmost side
 screen, or behind their windows when there is one screen. Run --done only after they have signed in. An upload there opens the file
 dialog of Windows on the user's screen: use --open without them where the site allows it. A download there is not named, and the
-window does not wait for it: say --done only when it is complete.
+window does not wait for it: say --done only when it is complete. All this about edge, chrome and brave is for one without remote debugging.
 For the user only: terminals and editors with one, programs for a console such as Python, password managers, the Start menu, the windows
 of Windows for passwords and permissions, Claude's own windows, and those of other AI agents such as Codex, Antigravity and Cursor. Only the titles of their windows show. No step reads them or works in them, as far as Offhandy knows the program (it does not know a password manager in a browser), and only a picture of hands can show them, except a password manager that it knows. --start does not open them, by name or by path, and no step takes
 an entry of a menu that opens one, such as "Open in Terminal" in File Explorer.
 The output says REFUSED and what to do instead.
 
-The user can watch: the page stands on the leftmost side screen, in a thin frame that lights up with every step. A card in its
-title bar names the step, and a second cursor and a box show the control in use. All of it lies under the user's own windows,
-and the page works there too, also covered. Only the card can lie above them: when they cover the title bar, it stands in the lower
-right corner of that screen while a step works, and clicks go through it. The user can move, cover or minimize the window; it is never
-raised again. A desktop app that they cover stays covered until the next run with a step, and as long as they work in the window over it.
-After 5 s of waiting only the card or nothing is left. With one screen, or while an app fills a whole screen as a game does,
-the work stays behind the other windows. Over such an app there is no card.
+The user can watch: the page stands on the leftmost side screen, in a thin frame that lights up with every step. When it would cover
+windows of the user there, these move to the left part of that screen, and back when the page has gone. A hand stands on it and lets its
+cursor go to the control in use, and with the setting steps a card names the step. All of it lies under the user's own windows, and the
+page works there too, also covered. Only the hand and the card can lie above them: when they cover the title bar, both stand in the
+lower right corner of that screen while a step works, and clicks go through them. The user can move, cover or minimize the window; it is
+never raised again. An app that is minimized already stays so, and the steps work there. The setting where and --where change that. A desktop app that they cover stays covered until the next run with a step, and as long as they work in the window
+over it. After 5 s of waiting nothing but the card is left. With one screen, or while an app fills a whole screen as a game does, the
+work stays behind the other windows. Over such an app there is no hand and no card.
 
 It learns: a run that only looks, opens a page or fails also shows what earlier sessions noted about this app or site.
 In an app Offhandy itself keeps the steps that worked, when the job is over and the last run that did something went well. A row is only <ListItem>
@@ -208,8 +217,9 @@ How it works: the first run starts an engine, the same program, which does the s
 work, and longer while a page waits to close. Notes, places with a name, faults, settings and the profile of its browser are in
 .offhandy in the user's folder. --version prints the version.
 --help WORD explains one step, for example --help key.
-offhandy config lists the settings, and offhandy config KEY VALUE sets one: which computer use comes first (order), in which browser --open
-works (browser) and Offhandy's own window runs (own-browser), notes, places and faults (learn), the frame and the card (view). Only the user decides that.
+offhandy config lists the settings, and offhandy config KEY VALUE sets one: which computer use comes first (order), where the windows
+of a job stand (where), in which browser --open works (browser) and Offhandy's own window runs (own-browser), notes, places and faults (learn), the hand and the frame (view),
+a card with the steps there (steps). Only the user decides that.
 offhandy doctor says whether this PC has what Offhandy needs, and what to do when not. It changes no setting.
 offhandy hands --help explains the last resort, for apps in which nothing else works: the real mouse and keyboard. It is off until the user
 switches it on.

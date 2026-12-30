@@ -16,13 +16,23 @@ Take the first one that can do the job. One failed try is enough: go one step do
 1. An API, a connector or a command-line tool of the service. A file edit instead of the app that shows the file.
 2. Offhandy, before a built-in browser or computer-use tool. The user can choose another order, or only one of the two: the description of the tool `offhandy` begins with the order that counts, and `offhandy config order` prints it. Without the tool, ask that once. Always follow it.
    - `offhandy --open URL` for a website, `offhandy --start "App name"` for an app, `offhandy --start 'C:\path\file'` for a document, a folder or a program.
-   - `offhandy edge --open URL`, then `chrome` or `brave`: the user's own browser, for a site that needs their sign-in or refuses the first one.
+   - `offhandy edge --open URL`, then `chrome` or `brave`: the user's own browser, for a site that needs their sign-in or refuses the first one. When a step fails there because they work in it, the output says how they can end that for good. Ask them: only they switch on remote debugging and press Allow.
 3. The built-in browser or computer-use tool of this session. One that takes the user's mouse needs their OK, as step 4 does.
 4. The real mouse and keyboard: `offhandy hands`. Only with the user's OK for this job. Read [references/hands.md](references/hands.md) first.
 
 Then take the direct way. "Show me the layers in my drawing app" is one call: start the app, click its menu, look at the result. Do not study the files, the settings or the help of the app before that. For a file whose place you do not know, take the list of recent files in the app, or search the folder where the app saves, for 5 seconds at most and never the whole drive. Take the first result that fits. Nothing found: ask the user where it is.
 
-Change a setting (`offhandy config`) only when the user asks for it.
+Change a setting (`offhandy config`) only when the user asks for it, or answers the question below.
+
+## Where it works
+
+The user has chosen once where the windows of your jobs stand: `auto`, `background` (nothing on their screens moves) or `front` (where they can watch). What they say in a request goes first, for that job only: put `--where` behind the WINDOW, or first without one, in the first call.
+
+- "in the background", "behind", "without disturbing me": `--where background`
+- "in front", "so that I can watch": `--where front`
+- "always in the background", "from now on ...": change the setting, `offhandy config where background` (with the tool: `"config", "where", "background"`).
+
+When the output says `ASK THE USER FIRST`, nothing was done yet. Ask that question with its three choices, and with buttons if you have a tool for it. Save the answer, then run the same steps again. Never ask it without that output. In a scheduled job, or as a subagent, do not ask: run the steps again.
 
 ## One call for a whole page
 

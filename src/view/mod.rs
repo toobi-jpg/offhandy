@@ -1,7 +1,7 @@
 //! The live view: it shows where the engine works. Around the window it uses lies a thin frame that lights up with every step, a second
-//! cursor moves on the page, and a small card in the title bar names the step of this moment and the last ones. They lie
+//! cursor moves on the page. When the user wants it, a small card in the title bar names the step of this moment and the last ones. They lie
 //! directly above that window and under every other one, so nothing of this covers a window of the user. While a step only
-//! waits, all but one line goes away. When the user cannot see the window, that line stands in the corner of the screen.
+//! waits, all but one line of the card goes away. When the user cannot see the window, card and hand stand in the corner of the screen.
 //! The engine writes one JSON message per line to stdin; the process ends when stdin closes.
 //! For tests: OFFHANDY_VIEW_CAPTURE=1 puts the windows into screenshots, OFFHANDY_VIEW_SCALE=1.5 draws as on a monitor with 150 %.
 
@@ -25,8 +25,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DispatchMessageW, MsgWaitForMultipleObjectsEx, PeekMessageW, MSG, MWMO_INPUTAVAILABLE, PM_REMOVE, QS_ALLINPUT,
 };
 
-/// The jobs in the order in which they began. The engine names a job by its window, or by a text before it has one.
+/// The jobs in the order in which they began. The engine names a job by its window, or by a text before it has one. The menus and the dialogs of a
+/// main window belong to the job of that window: an app has one hand.
 type Jobs = Vec<(Value, Job)>;
+
+/// The name of the job that this one belongs to. A menu that has closed is still known.
+fn home(jobs: &Jobs, name: &Value) -> Value {
+    let Some(window) = name.as_i64() else { return name.clone() };
+    let known = jobs.iter().find(|(key, job)| key == name || job.parts.contains(&window));
+    known.map_or_else(|| (window::main(window::handle(window)).0 as i64).into(), |(key, _)| key.clone())
+}
 
 fn find<'a>(jobs: &'a mut Jobs, name: &Value) -> Option<&'a mut Job> {
     jobs.iter_mut().find(|(key, _)| key == name).map(|(_, job)| job)
@@ -34,10 +42,10 @@ fn find<'a>(jobs: &'a mut Jobs, name: &Value) -> Option<&'a mut Job> {
 
 /// Returns None when it is not a message for this version.
 fn receive(jobs: &mut Jobs, message: &Value, now: f64) -> Option<()> {
-    let (op, name) = (message["op"].as_str()?, message.get("job")?);
+    let (op, name) = (message["op"].as_str()?, &home(jobs, message.get("job")?));
     if op == "move" {
         // the first steps of a run came before its window was open
-        let to = message.get("to")?;
+        let to = &home(jobs, message.get("to")?);
         let at = jobs.iter().position(|(key, _)| key == name)?;
         let (_, job) = jobs.remove(at);
         match find(jobs, to) {
@@ -53,11 +61,14 @@ fn receive(jobs: &mut Jobs, message: &Value, now: f64) -> Option<()> {
         jobs.push((name.clone(), Job::new(now)));
     }
     let job = find(jobs, name)?;
+    job.listed = message["steps"] == true;
     let words = |key: &str| message[key].as_str().unwrap_or("");
     match op {
         "job" => {
             if let Some(window) = message["window"].as_i64().filter(|&window| window != 0) {
-                job.window = window::handle(window);
+                job.window = window::main(window::handle(window));
+                job.parts.retain(|&part| part != window);
+                job.parts.push(window);
             }
             job.wake(now);
             job.locate(now);
@@ -125,7 +136,7 @@ fn show() -> Result<()> {
         }
         let again = jobs.iter_mut().map(|(_, job)| job.tick(now, &mut art)).fold(f64::INFINITY, f64::min);
         jobs.retain(|(_, job)| job.awake);
-        job::put_cards(jobs.iter_mut().map(|(_, job)| job), now);
+        job::put_cards(jobs.iter_mut().map(|(_, job)| job));
 
         let left = again - clock.elapsed().as_secs_f64();
         if fine != (left < 0.03) {

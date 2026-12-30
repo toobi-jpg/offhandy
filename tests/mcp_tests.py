@@ -13,8 +13,8 @@ SWITCHES = json.dumps([hidden.NO_GPU, '--disable-sync', '--lang=en-US', '--offha
 
 class Client:
     """A program that uses the server. It speaks the newest version, or begins with initialize for an old one."""
-    def __init__(self, session=None, old=None):
-        env = dict(os.environ, OFFHANDY_CHROME_ARGS=SWITCHES); env.pop('CLAUDE_CODE_SESSION_ID', None)
+    def __init__(self, session=None, old=None, more=()):
+        env = dict(os.environ, OFFHANDY_CHROME_ARGS=json.dumps([*json.loads(SWITCHES), *more])); env.pop('CLAUDE_CODE_SESSION_ID', None)
         if session: env['CLAUDE_CODE_SESSION_ID'] = session
         self.server = subprocess.Popen([R.exe(), 'mcp'], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, creationflags=R.HIDE)
         self.lines, self.waiting, self.last, self.old = queue.Queue(), {}, 0, old
@@ -172,9 +172,16 @@ def named(check):
 
 def doctor(check):
     """What it says when all is well, with a home folder that is a file, without an engine that starts, and next to another copy."""
+    def installed(program):  # as the program looks for it: for all users first, then for this one
+        for root in R.winreg.HKEY_LOCAL_MACHINE, R.winreg.HKEY_CURRENT_USER:
+            try: return os.path.isfile(R.winreg.QueryValue(root, rf'SOFTWARE\Microsoft\Windows\CurrentVersion\App Paths\{program}.exe'))
+            except OSError: pass
+    browsers = [name for name, program in (('Chrome', 'chrome'), ('Edge', 'msedge'), ('Brave', 'brave')) if installed(program)]
     def ask(program=R.exe(), **env):
         run = subprocess.run([program, 'doctor'], capture_output=True, text=True, encoding='utf-8', env={**os.environ, **env}, timeout=40, creationflags=R.HIDE); lines = run.stdout.splitlines()
-        check(4 < len(lines) <= 8 and max(map(len, lines)) < 260 and not run.stderr and re.match(r'offhandy \d+\.\d+\.\d+, built for tests: .*offhandy\.exe$', lines[0], re.I), f'{run.stdout} {run.stderr}'); return run.returncode, run.stdout
+        theirs = re.findall(r"^ok       the user's own (\w+): remote debugging is (?:on|off), ", run.stdout, re.M); check(theirs == browsers, f'a line for each of {browsers}, not for {theirs}')
+        rest = len(lines) - len(theirs); check(6 <= rest <= 8, f'{rest} lines beside those of the browsers, not 6 and at most 2 notes')
+        check(max(map(len, lines)) < 260 and not run.stderr and re.match(r'offhandy \d+\.\d+\.\d+, built for tests: .*offhandy\.exe$', lines[0], re.I), f'{run.stdout} {run.stderr}'); return run.returncode, run.stdout
     before = sorted(os.listdir(R.HOME)); code, out = ask(); client = Client(); failed, text = client.call('doctor'); client.end()
     check(not failed and len(text.splitlines()) == len(out.splitlines()) and 'ok       the engine answers' in text, f'through the tool: {text}')
     check(code == 0 and re.search(r'^ok       the engine answers, after \d', out, re.M) and re.search(r'^ok       Chrome \d+\.\d+\.\d+\.\d+ for Offhandy.s own window$', out, re.M) and f'ok       {R.HOME} can be written' in out and re.search(r'^ok       .*screen', out, re.M) and re.search(r'^ok       the real mouse and keyboard \(offhandy hands\): (not )?allowed.* the empty file .*\\hands$', out, re.M) and 'PROBLEM' not in out, out)
@@ -193,11 +200,21 @@ def config(check):
     """An agent sees the settings, and only the user changes them. The order stands in the text of the tool."""
     client = Client(); failed, text = client.call('config'); check(not failed and all(f'\n{key} = ' in text for key in ('order', 'browser', 'own-browser', 'learn', 'view')), text)
     failed, text = client.call('config', 'own-browser', R.exe()); check(failed and 'only the user changes a setting' in text and 'auto' in client.call('config', 'own-browser')[1], text)
+    failed, text = client.call('config', 'where', 'front'); check(not failed and text.strip() == 'where = front', text); check(client.call('config', 'where', 'default')[0] is False, 'where = default')
     code, out, _ = R.ui('config', 'config', 'order', 'built-in,', 'offhandy'); check(code == 0 and out.strip() == 'order = built-in, offhandy', out)
     tool, = client.ask('tools/list')['result']['tools']; first = tool['description'].splitlines()[0]; check(first.startswith('Take the built-in') and len(tool['description']) <= 2048 and client.call('config', 'order')[1] == first and first in R.ui('config', 'config', 'order')[1], first)
     R.ui('config', 'config', 'order', 'built-in'); code, out, _ = R.ui('config', '--open', R.BASE + 'events.html'); failed, text = client.call(); check(code == 1 and failed and out.strip() == text and text.startswith('REFUSED: The user has switched Offhandy off'), out + text)
     R.ui('config', 'config', 'order', 'built-in,', 'offhandy'); open(os.path.join(R.HOME, 'settings'), 'a').write('browser: edge\n'); code, out, _ = R.ui('config', 'page', '--list'); check('note: the settings hold "browser: edge"' in out and 'settings hold' not in R.ui('config', 'page', '--list')[1], out)
     failed, text = client.call('doctor'); check(re.search(r'^note     settings that are not the default: order = built-in, offhandy; "browser: edge" counts as the default$', text, re.M), text); os.remove(os.path.join(R.HOME, 'settings')); client.end()
+
+
+def asks_where(check):
+    """The question where Offhandy works is no error for the client. It comes once, and no more after the answer."""
+    client = Client(more=['--offhandy-asks']); failed, text = client.call('--open', R.BASE + 'more.html'); check(not failed and text.startswith('ASK THE USER FIRST') and 'In front:' in text, text)
+    failed, text = client.call('config', 'where', 'background'); check(not failed and text.strip() == 'where = background', text)
+    failed, text = client.call('--open', R.BASE + 'more.html'); check(not failed and 'ASK THE USER' not in text, text); client.call('page', '--close'); client.end()
+    other = Client(more=['--offhandy-asks']); failed, text = other.call('--open', R.BASE + 'more.html'); check(not failed and 'ASK THE USER' not in text, text); other.call('page', '--close'); other.call('config', 'where', 'default')
+    failed, text = other.call('--open', R.BASE + 'more.html'); check('ASK THE USER FIRST' in text, text); other.end()
 
 
 def two(check):
@@ -236,7 +253,7 @@ def many(check):
     refused = sum('too many calls' in text for text in texts); check(refused == 4, f'{refused} of 20 were refused'); client.call('page', '--close'); client.end()
 
 
-CASES = {f.__name__: f for f in (protocol, broken, page, picture, named, two, cancelled, ended, many, doctor, config)}
+CASES = {f.__name__: f for f in (protocol, broken, page, picture, named, two, cancelled, ended, many, doctor, config, asks_where)}
 
 if __name__ == '__main__':
     a = sys.argv[1:]

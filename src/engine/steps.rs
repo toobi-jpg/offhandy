@@ -88,8 +88,21 @@ impl Run<'_> {
         self.dialog(|_, d| d.text())
     }
 
+    /// What the page has asked while a browser of the user has answered with Cancel by itself, as Chrome does in a window that is not the last active
+    /// one. Told once. The step before that has not done what it says.
+    pub fn canceled(&self) -> Option<String> {
+        let (page, mut state) = (self.page()?, self.chrome.as_ref()?.state());
+        let sids: Vec<_> = state.links.keys().filter(|sid| state.root_of(sid) == Some(&page.root)).cloned().collect();
+        let text = sids.iter().find_map(|sid| state.links.get_mut(sid)?.canceled.take())?;
+        Some(format!("the page asked {}, and the user's browser has answered it with Cancel by itself, or the user has. It does that in a window that is not in use. Offhandy's own browser lets you answer, if the site allows it: page --open URL", quote(&text, 500)))
+    }
+
     /// Says once what the page asks: a dialog, or a file.
     pub fn tell_dialog(&mut self) {
+        if let Some(chrome) = self.chrome.as_ref().filter(|chrome| chrome.is_theirs() && self.has_dialog()) {
+            chrome.until(0.1, |s| s.links.values().all(|link| link.dialog.is_none()));
+            // it can be gone in a moment, see `canceled`
+        }
         if let Some(text) = self.dialog(|_, d| if replace(&mut d.told, true) { None } else { Some(d.text()) }).flatten() {
             self.say(&text);
         }
@@ -103,7 +116,9 @@ impl Run<'_> {
     fn answer_dialog(&mut self, name: &str) -> Result<bool, Stop> {
         let found = self.dialog(|sid, d| {
             d.told = true;
-            Some((sid.to_string(), d.answer(name)?, d.value.clone()))
+            let answer = d.answer(name)?;
+            d.answered = true;
+            Some((sid.to_string(), answer, d.value.clone()))
         });
         let Some(found) = found else { return Ok(false) };
         let Some((sid, accept, value)) = found else { return Err(Stop::Dialog) };

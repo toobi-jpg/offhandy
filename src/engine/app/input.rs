@@ -20,7 +20,9 @@ use super::{fail, seconds, App};
 use crate::engine::page::Press;
 use crate::engine::run::Stop;
 use crate::engine::text::{cut, digits, plain, quote};
+use crate::engine::theirs::asks_user;
 use crate::engine::{watch, win};
+use crate::refuse;
 use std::iter;
 use std::ptr;
 use std::sync::mpsc::channel;
@@ -173,6 +175,7 @@ impl App<'_, '_> {
 
     /// Sends a message that does something, and does not wait for it: the answer can be a dialog that stays open.
     pub fn post(&self, window: isize, message: u32, w: usize, l: isize) -> Result<(), Stop> {
+        self.unasked(window)?;
         let _acts = watch::acts(window);
         if unsafe { PostMessageW(window as HWND, message, w, l) } != 0 {
             return Ok(());
@@ -187,6 +190,7 @@ impl App<'_, '_> {
 
     /// Sends a message that does something, and waits for the answer.
     pub fn send(&mut self, window: isize, message: u32, w: usize, l: isize) -> Result<isize, Stop> {
+        self.unasked(window)?;
         let _acts = watch::acts(window);
         let mut answer = 0;
         if unsafe { SendMessageTimeoutW(window as HWND, message, w, l, SMTO_ABORTIFHUNG, 2000, &mut answer) } != 0 {
@@ -233,6 +237,16 @@ impl App<'_, '_> {
         }
         let why = if shares_front(main) { TYPES } else { BUSY };
         fail(if self.s.sent { format!("{why}. The step had begun already, so look before you repeat it") } else { why.into() })
+    }
+
+    /// Fails while the browser of this window asks the user whether Offhandy may connect. The question can come at any moment of a step, also while
+    /// that waits for a button with the name "Allow", so all that a step sends goes through here.
+    pub fn unasked(&self, window: isize) -> Result<(), Stop> {
+        if !asks_user(window) {
+            return Ok(());
+        }
+        let more = if self.s.sent { ". The step had begun already, so look before you repeat it" } else { "" };
+        fail(format!("{}{more}", refuse::ALLOW))
     }
 
     /// The window that has opened the menu in which the step works: the menu itself need not belong to any.
@@ -880,6 +894,7 @@ impl App<'_, '_> {
         limit: f64,
         action: impl FnOnce() -> windows::core::Result<()> + 'static,
     ) -> Result<windows::core::Result<()>, Stop> {
+        self.unasked(window)?;
         struct Moved<T>(T);
         unsafe impl<T> Send for Moved<T> {} // all threads are in the multi-threaded apartment
         let (program, before, action, (done, answer)) = (pid_of(window), program_windows(window), Moved(action), channel());

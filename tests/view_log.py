@@ -32,8 +32,8 @@ def tell(*steps):
 
 def test():
     print(tell('--open', URL, '--set', 'Full name', 'Ada Lovelace', '--type', 'Email address', 'ada@example.com', '--set', 'Newsletter', 'on', '--click', 'Strict button'))
-    time.sleep(1.5); page = state()[1]
-    print([(name, rect(h)) for name, h in layers_there().items()])
+    time.sleep(.8); page, there = state()[1:]
+    print([(name, rect(h)) for name, h in there.items()]); time.sleep(.7)
     log = open(os.path.join(R.HOME, 'bin', 'view.log'), encoding='utf-8').read(); print(log)
     sent = [json.loads(line) for line in log.splitlines()]; steps = [m for m in sent if m['op'] == 'step']; ends = {m['n']: m['ok'] for m in sent if m['op'] == 'end'}
     check('a message for each step', [m['kind'] for m in steps] == ['open', 'type', 'type', 'type', 'click'] and [m['verb'] for m in steps] == ['Open', 'Set', 'Type in', 'Set', 'Click'], steps)
@@ -41,7 +41,7 @@ def test():
     check('a place for each control', {m['n'] for m in sent if m['op'] == 'rect'} == {m['n'] for m in steps[1:]})
     check('the steps go to the page when it is open', [m['to'] for m in sent if m['op'] == 'move'] == [page] and all(m['job'] == page for m in steps[1:]), page)
     check('the last message is the rest', sent[-1]['op'] == 'rest' and sent[-1]['state'] == 'idle', sent[-1])
-    check('the live view shows it', {'Top', 'Bottom', 'Left', 'Right', 'Card', 'Cursor'} <= set(layers_there()), sorted(layers_there()))
+    check('the live view shows it', {'Top', 'Bottom', 'Left', 'Right', 'Card', 'Cursor'} <= set(there), sorted(there))
     print(tell('page', '--wait', 'Never shown', '1')); time.sleep(.5); last = json.loads(open(os.path.join(R.HOME, 'bin', 'view.log'), encoding='utf-8').read().splitlines()[-1])
     check('the last message after a wait that runs out is the rest too', last['op'] == 'rest' and last['state'] == 'stopped', last)
 
