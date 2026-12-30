@@ -787,6 +787,8 @@ impl Run<'_> {
             answer => answer?,
         };
         if answer["isDownload"] == true {
+            // Chrome names the download only after this answer. Without it the run would end and say nothing about the file.
+            chrome.until(2.0, |s| s.links.get(sid).is_none_or(|link| link.opens.is_none()));
             return Ok(false);
         }
         // After a crash of its process the page is on its way for the second time. After any other error Chrome shows a page of its own.
