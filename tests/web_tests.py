@@ -577,7 +577,8 @@ def download_news():
     step(0, 'still downloads "long.txt"', '--open', url, '--click', 'Long download'); complete(); step(1, 'downloaded: "', 'page', '--wait', 'Never', '.5', '--every', '.2', '.03')
     step(0, 'the page stays open for it', 'page', '--click', 'Long download', '--done'); complete(); step(0, 'downloaded: "', '--close')
     known = chrome_windows(); step(0, 'still downloads "long.txt"', '--open', url, '--click', 'Long download'); [u.PostMessageW(wintypes.HWND(h), 0x10, 0, 0) for h in chrome_windows() - known]; time.sleep(3); complete()
-    step(0, 'downloaded: "', '--open', url, '--close'); step(0, 'this address is a file', '--open', BASE + 'broken.txt'); time.sleep(1); step(0, 'note: the download of "broken.txt" was stopped and is not saved', 'page', '--list', 'Plain')
+    step(0, 'downloaded: "', '--open', url, '--close'); step(0, 'note: the download of "broken.txt" was stopped and is not saved', '--open', BASE + 'broken.txt'); time.sleep(1); out = ui('news', 'page', '--list', 'Plain')[1]
+    if 'broken.txt' in out: bad.append(f'the download that broke off is said twice: {out[-500:]}')
     step(0, 'still downloads "long.txt"', 'page', '--open', url, '--click', 'Long download'); time.sleep(2); begin = time.time(); step(0, 'still downloads "long.txt"', 'page', '--list', 'Plain')
     if time.time() - begin > 1.5: bad.append(f'a look beside a download takes {time.time() - begin:.1f} s')
     step(0, '', 'page', '--close'); complete(); return dict(case='download_news', ok=not bad, ms=round(1000 * (time.time() - t)), why=bad, output=[])
